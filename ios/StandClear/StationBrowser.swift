@@ -190,7 +190,10 @@ struct StationBrowser: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(NearbyArrivalGroup.groups(arrivals)) { group in
-                    ArrivalRow(arrival: group.first, store: store, now: now, additionalArrivals: group.later)
+                    ArrivalRow(arrival: group.first, store: store, now: now,
+                               additionalArrivals: group.later, compactNearby: true)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowSeparator(.hidden)
                 }
             }
         }
@@ -252,12 +255,14 @@ struct StationBrowser: View {
     private func nearbyStationRow(_ station: Station, savedOnly: Bool, meters: Double? = nil) -> some View {
         Button { path.append(.station(station.id)) } label: {
             stationLabel(station, starred: favoriteStations.contains(station.id), meters: meters)
+                .font(.headline)
                 .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .accessibilityHint("Show station arrivals and focus the map")
+        .listRowSeparator(.hidden, edges: .bottom)
         .accessibilityIdentifier(savedOnly ? "favoriteStation-\(station.id)" : "station-\(station.id)")
     }
 
@@ -545,6 +550,7 @@ private struct ArrivalRow: View {
     let now: Date
     var additionalArrivals: [Arrival] = []
     var showsDirection = true
+    var compactNearby = false
 
     private var arrivals: [Arrival] {
         [arrival] + additionalArrivals
@@ -559,23 +565,11 @@ private struct ArrivalRow: View {
                     .accessibilityIdentifier("arrivalClockTime")
             }
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        routeAndDirection
-                        Spacer(minLength: 8)
-                        countdown
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        routeAndDirection
-                        countdown
-                    }
-                }
-                if showsDirection, let destination = arrival.destinationName(in: store.lines) {
-                    Text("To \(destination)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if compactNearby {
+                    nearbySummary
+                } else {
+                    standardSummary
                 }
             }
             .foregroundStyle(.primary)
@@ -583,6 +577,72 @@ private struct ArrivalRow: View {
             .accessibilityElement(children: .combine)
         }
         .accessibilityIdentifier("arrivalRow-\(arrival.id)")
+    }
+
+    private var standardSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    routeAndDirection
+                    Spacer(minLength: 8)
+                    countdown
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    routeAndDirection
+                    countdown
+                }
+            }
+            if showsDirection, let destination = arrival.destinationName(in: store.lines) {
+                Text("To \(destination)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var nearbySummary: some View {
+        let destination = arrival.destinationName(in: store.lines)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    routeAndDirection
+                    if let destination {
+                        nearbyDestination("· To \(destination)", spoken: destination)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                countdown.fixedSize(horizontal: true, vertical: false)
+            }
+            HStack(spacing: 8) {
+                nearbyServiceDetails(destination)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                countdown.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                nearbyServiceDetails(destination)
+                countdown
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func nearbyServiceDetails(_ destination: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            routeAndDirection
+            if let destination {
+                nearbyDestination("To \(destination)", spoken: destination)
+            }
+        }
+    }
+
+    private func nearbyDestination(_ visualTitle: String, spoken destination: String) -> some View {
+        Text(visualTitle)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("To \(destination)")
     }
 
     private var routeAndDirection: some View {
