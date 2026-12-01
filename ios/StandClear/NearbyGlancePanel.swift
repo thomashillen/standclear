@@ -56,9 +56,9 @@ struct NearbyGlancePanel: View {
                                 .font(.caption.weight(.semibold))
                                 .fixedSize(horizontal: false, vertical: true)
                             ViewThatFits(in: .horizontal) {
-                                HStack {
+                                // Keep the two directions together; the enclosing button still fills the row.
+                                HStack(spacing: 12) {
                                     prediction(row.north, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
-                                    Spacer(minLength: 8)
                                     prediction(row.south, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
                                 }
                                 VStack(alignment: .leading, spacing: 4) {

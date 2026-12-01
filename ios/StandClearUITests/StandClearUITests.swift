@@ -1104,7 +1104,11 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
         activatePermissionPrompt(in: app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch.waitForExistence(timeout: 30))
+        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
+        XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertGreaterThanOrEqual(compactArrival.frame.height, 44, "Compacting the directions must preserve the station tap target")
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "The glance panel should keep the map visible at startup")
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         let mapCapture = XCTAttachment(screenshot: app.screenshot())
