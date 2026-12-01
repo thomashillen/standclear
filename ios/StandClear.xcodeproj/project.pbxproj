@@ -13,6 +13,7 @@
 		211E8BEFD90143C011286E8B /* MapFocusStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E07F90D5309A428716B08E /* MapFocusStateTests.swift */; };
 		217F91D981E5B3C7DCFA2291 /* DirectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA39BA4FCA1B2F4734B82B16 /* DirectionsView.swift */; };
 		23DA97693097228BB4DD5FC5 /* PlaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E949B9150C1667D584FE9BA9 /* PlaceServiceTests.swift */; };
+		29C1305FAA32996480110EF7 /* StandClearSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CD15941501AA3BE237AB654 /* StandClearSettingsView.swift */; };
 		2CB021138A40E20679449822 /* TrainMarkerSizing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2296DCB0270DA162F4C97655 /* TrainMarkerSizing.swift */; };
 		2EA6D6ADDC47CAA564B0B664 /* TransitModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630C5B37B119A48FBE398903 /* TransitModelsTests.swift */; };
 		31C8FFC03A8CEA0C10D003E1 /* StationBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630E965BF832A0D8147FE2AE /* StationBrowser.swift */; };
@@ -66,6 +67,7 @@
 		19E07F90D5309A428716B08E /* MapFocusStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFocusStateTests.swift; sourceTree = "<group>"; };
 		2296DCB0270DA162F4C97655 /* TrainMarkerSizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainMarkerSizing.swift; sourceTree = "<group>"; };
 		28325A2F640F9B8B19AEBEB5 /* PlaceSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchView.swift; sourceTree = "<group>"; };
+		2CD15941501AA3BE237AB654 /* StandClearSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandClearSettingsView.swift; sourceTree = "<group>"; };
 		32F2D25AB20583AE9B7126B3 /* TrainMapProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainMapProjectionTests.swift; sourceTree = "<group>"; };
 		39E2AAD068B462B674C16480 /* StandClearTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = StandClearTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3A62E1CC5A37B29C07667D81 /* MapFocusState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFocusState.swift; sourceTree = "<group>"; };
@@ -148,6 +150,7 @@
 				28325A2F640F9B8B19AEBEB5 /* PlaceSearchView.swift */,
 				56F4A89112B4390CE01B5B49 /* PlaceService.swift */,
 				D7BBFEEB5973AF815C963CAF /* StandClearApp.swift */,
+				2CD15941501AA3BE237AB654 /* StandClearSettingsView.swift */,
 				8D4BD0E33251CAADBC9502AF /* StationAlerts.swift */,
 				630E965BF832A0D8147FE2AE /* StationBrowser.swift */,
 				465384E96474BD24C1E9A28B /* TrainMapProjection.swift */,
@@ -343,6 +346,7 @@
 				F1A996C0C5E837349EF4A75B /* PlaceSearchView.swift in Sources */,
 				F28F785D9D4604C36CE3B3D9 /* PlaceService.swift in Sources */,
 				1F0AFA3387AB388C2921D2DB /* StandClearApp.swift in Sources */,
+				29C1305FAA32996480110EF7 /* StandClearSettingsView.swift in Sources */,
 				B984389207D423E8B2D2A914 /* StationAlerts.swift in Sources */,
 				31C8FFC03A8CEA0C10D003E1 /* StationBrowser.swift in Sources */,
 				55D5360BB7F12C726EA2AB68 /* TrainMapProjection.swift in Sources */,

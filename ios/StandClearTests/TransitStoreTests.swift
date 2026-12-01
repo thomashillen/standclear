@@ -6,6 +6,27 @@ import XCTest
 final class TransitStoreTests: XCTestCase {
     private let generatedAt = Date.now.timeIntervalSince1970 * 1000
 
+    func testBothAuthorizedStatesOfferPermissionManagement() {
+        for access in [SettingsLocationAccess(authorization: .authorizedWhenInUse),
+                       SettingsLocationAccess(authorization: .authorizedAlways)] {
+            XCTAssertEqual(access, .available)
+            XCTAssertTrue(access.canOpenAppSettings)
+        }
+    }
+
+    func testDeniedAccessOffersRecoveryWithoutTreatingRestrictionsAsChangeable() {
+        let denied = SettingsLocationAccess(authorization: .denied)
+        let restricted = SettingsLocationAccess(authorization: .restricted)
+        let undecided = SettingsLocationAccess(authorization: .notDetermined)
+
+        XCTAssertEqual(denied, .off)
+        XCTAssertTrue(denied.canOpenAppSettings)
+        XCTAssertEqual(restricted, .restricted)
+        XCTAssertFalse(restricted.canOpenAppSettings)
+        XCTAssertEqual(undecided, .notRequested)
+        XCTAssertFalse(undecided.canOpenAppSettings)
+    }
+
     func testPlaceRenewalRequestsOncePerSourceTimestampAndDoesNotExtendExpiry() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var schedule = LocationFixSchedule()
