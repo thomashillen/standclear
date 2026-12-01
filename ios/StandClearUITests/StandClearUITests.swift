@@ -4064,6 +4064,29 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsFromMoreStaysVisibleAcrossLayouts() {
+        let app = launchForMoreMenu()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["moreButton"].tap()
+        app.buttons["settingsButton"].tap()
+        let settings = app.navigationBars["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Location Access"].exists)
+        XCTAssertTrue(app.buttons["Done"].isHittable)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "moreButton")
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Settings").count, 1)
+        XCTAssertFalse(app.buttons["Done"].exists)
+
+        XCUIDevice.shared.orientation = .portrait
+        waitForLayout(in: app, expanded: false, readyControl: "Done")
+        XCTAssertTrue(settings.exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func launchForMoreMenu(accessibilityText: Bool = false, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.terminate()
