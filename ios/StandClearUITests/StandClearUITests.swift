@@ -1151,6 +1151,12 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(candidate.waitForExistence(timeout: 10), "Fixture arrivals must be available for disclosure coverage")
         let grouped = arrivalsList.buttons["arrivalRow-ui-fixture-1-n:127:N"]
         XCTAssertTrue(grouped.waitForExistence(timeout: 10))
+        XCTAssertTrue(grouped.label.contains("Northbound"))
+        XCTAssertTrue(grouped.label.contains("50 St"))
+        let groupedOverview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        groupedOverview.name = "Compact Nearby station groups before expanding arrival times"
+        groupedOverview.lifetime = .keepAlways
+        add(groupedOverview)
         XCTAssertTrue(grouped.label.contains("Predicted in 3 min"))
         XCTAssertTrue(grouped.label.contains("Predicted in 11 min"))
         XCTAssertFalse(arrivalsList.buttons["arrivalRow-ui-fixture-1-n-later:127:N"].exists,
