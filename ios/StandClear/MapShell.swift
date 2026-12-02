@@ -300,11 +300,10 @@ struct MapShell: View {
                             placeGeometryRevision: placeGeometryRevision, transferMarker: transferMarker)
             if showsNearbyGlance {
                 NearbyGlancePanel(store: store, location: location,
-                                  maximumHeight: maximumGlanceHeight,
+                                  maximumWidth: glanceWidth, maximumHeight: maximumGlanceHeight,
                                   openStation: { showGlanceStation($0, expanded: isWide) },
                                   openNearby: { showNearby(expanded: isWide) },
                                   openLocationHelp: { presentNearby(expanded: isWide) })
-                    .frame(maxWidth: glanceWidth)
                     .padding()
                     .frame(maxWidth: statusWidth, alignment: .leading)
             }

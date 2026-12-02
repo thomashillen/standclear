@@ -4,11 +4,13 @@ import SwiftUI
 struct NearbyGlancePanel: View {
     let store: TransitStore
     let location: LocationStore
+    let maximumWidth: CGFloat
     let maximumHeight: CGFloat
     let openStation: (String) -> Void
     let openNearby: () -> Void
     let openLocationHelp: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var regularArrivalWidth: CGFloat = 176
     @State private var contentHeight: CGFloat = 1
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -17,20 +19,25 @@ struct NearbyGlancePanel: View {
             // Read the clock where feed-driven changes invalidate the content,
             // rather than inheriting the parent's previous scheduled tick.
             let now = Date.now
+            let rows = NearbyGlanceProjection.rows(stations: store.stations, lines: store.lines,
+                                                   snapshot: store.snapshot, coordinate: location.availableCoordinate,
+                                                   now: now, feedUnavailable: store.feedError)
+            // Give healthy station rows a stable, tighter column. Don't make the
+            // glass resize on each countdown tick or squeeze recovery controls.
+            let showCompactRows = !typeSize.isAccessibilitySize && !store.loading && store.error == nil
+                && !rows.isEmpty && !store.feedError && store.snapshot?.isFresh(at: now) == true
             ScrollView {
-                content(at: now).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                content(at: now, rows: rows).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, maximumHeight), alignment: .top)
+            .frame(width: showCompactRows ? min(regularArrivalWidth, maximumWidth) : maximumWidth,
+                   height: min(contentHeight, maximumHeight), alignment: .top)
             .modifier(GlanceSurface(opaque: reduceTransparency))
         }
     }
 
-    private func content(at now: Date) -> some View {
-        let rows = NearbyGlanceProjection.rows(stations: store.stations, lines: store.lines,
-                                               snapshot: store.snapshot, coordinate: location.availableCoordinate,
-                                               now: now, feedUnavailable: store.feedError)
-        return VStack(alignment: .leading, spacing: 0) {
+    private func content(at now: Date, rows: [NearbyGlanceRow]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if location.availableCoordinate == nil {
                 locationState
             } else if store.loading {
@@ -56,9 +63,9 @@ struct NearbyGlancePanel: View {
                                 .font(.caption.weight(.semibold))
                                 .fixedSize(horizontal: false, vertical: true)
                             ViewThatFits(in: .horizontal) {
-                                HStack {
+                                // Keep the two directions together; the enclosing button still fills the row.
+                                HStack(spacing: 12) {
                                     prediction(row.north, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
-                                    Spacer(minLength: 8)
                                     prediction(row.south, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
                                 }
                                 VStack(alignment: .leading, spacing: 4) {

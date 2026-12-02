@@ -1104,7 +1104,13 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
         activatePermissionPrompt(in: app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch.waitForExistence(timeout: 30))
+        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
+        XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertGreaterThanOrEqual(compactArrival.frame.height, 44, "Compacting the directions must preserve the station tap target")
+        XCTAssertGreaterThanOrEqual(compactArrival.frame.width, 44)
+        XCTAssertLessThan(compactArrival.frame.width, 190, "The healthy launch card should use the compact column at default text size")
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "The glance panel should keep the map visible at startup")
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         let mapCapture = XCTAttachment(screenshot: app.screenshot())
@@ -1145,6 +1151,12 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(candidate.waitForExistence(timeout: 10), "Fixture arrivals must be available for disclosure coverage")
         let grouped = arrivalsList.buttons["arrivalRow-ui-fixture-1-n:127:N"]
         XCTAssertTrue(grouped.waitForExistence(timeout: 10))
+        XCTAssertTrue(grouped.label.contains("Northbound"))
+        XCTAssertTrue(grouped.label.contains("50 St"))
+        let groupedOverview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        groupedOverview.name = "Compact Nearby station groups before expanding arrival times"
+        groupedOverview.lifetime = .keepAlways
+        add(groupedOverview)
         XCTAssertTrue(grouped.label.contains("Predicted in 3 min"))
         XCTAssertTrue(grouped.label.contains("Predicted in 11 min"))
         XCTAssertFalse(arrivalsList.buttons["arrivalRow-ui-fixture-1-n-later:127:N"].exists,
