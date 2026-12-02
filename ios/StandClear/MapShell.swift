@@ -51,7 +51,7 @@ struct MapShell: View {
     @State private var systemAlerts = StationAlertsLoad()
     @State private var focus = MapFocusState()
     enum Panel: Hashable, Identifiable {
-        case search, nearby, directions, lines, alerts
+        case search, nearby, directions, lines, alerts, settings
         case station(String)
         case place(PlaceResult)
 
@@ -166,7 +166,7 @@ struct MapShell: View {
                     sheetDetent = .large
                     panel = .directions
                     expandedPanel = .nearby
-                } else if !isExpanded, expandedPanel == .lines || expandedPanel == .alerts {
+                } else if !isExpanded, [.lines, .alerts, .settings].contains(expandedPanel) {
                     sheetDetent = .large
                     panel = expandedPanel
                     expandedPanel = .nearby
@@ -216,7 +216,7 @@ struct MapShell: View {
                         }
                     }
                     // Search starts with room for its keyboard instead of promoting a medium sheet during focus.
-                    .presentationDetents(routeCanCollapse ? [.custom(CollapsedRouteDetent.self), .medium, .large] : panel == .search || typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $sheetDetent)
+                    .presentationDetents(routeCanCollapse ? [.custom(CollapsedRouteDetent.self), .medium, .large] : panel == .search || panel == .settings || typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $sheetDetent)
                     .presentationDragIndicator(.visible)
                     .interactiveDismissDisabled(routeCanCollapse)
                     // A place card and the exposed map form one interactive view, including between detents.
@@ -312,46 +312,45 @@ struct MapShell: View {
 
     private var moreMenu: some View {
         Menu("More", systemImage: "ellipsis") {
-            Button("Service alerts", systemImage: "exclamationmark.triangle") {
-                // Reopening the selected pane preserves its active visit and
-                // report; assigning the same panel does not restart its task.
-                guard !isWide || expandedPanel != .alerts else { return }
-                focus.cancelPending()
-                systemAlerts = StationAlertsLoad()
-                if windowSize.width >= 640, !typeSize.isAccessibilitySize {
-                    expandedPanel = .alerts
-                } else {
-                    sheetDetent = .large
-                    panel = .alerts
+            Section {
+                Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
+                    presentMorePanel(.directions)
                 }
-            }
-            .accessibilityIdentifier("serviceAlertsButton")
-            Button("Lines", systemImage: "tram") {
-                focus.cancelPending()
-                if windowSize.width >= 640, !typeSize.isAccessibilitySize {
-                    expandedPanel = .lines
-                } else {
-                    sheetDetent = .large
-                    panel = .lines
+                .accessibilityIdentifier("directionsButton")
+                Button("Lines", systemImage: "tram") {
+                    presentMorePanel(.lines)
                 }
-            }
-            .accessibilityIdentifier("linesButton")
-            Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
-                focus.cancelPending()
-                if windowSize.width >= 640, !typeSize.isAccessibilitySize {
-                    expandedPanel = .directions
-                } else {
-                    sheetDetent = .large
-                    panel = .directions
+                .accessibilityIdentifier("linesButton")
+                Button("Service alerts", systemImage: "exclamationmark.triangle") {
+                    // Reopening the selected pane preserves its active visit and report.
+                    guard !isWide || expandedPanel != .alerts else { return }
+                    systemAlerts = StationAlertsLoad()
+                    presentMorePanel(.alerts)
                 }
+                .accessibilityIdentifier("serviceAlertsButton")
             }
-            .accessibilityIdentifier("directionsButton")
-            Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
-                .accessibilityIdentifier("arrivalStatusButton")
-            Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
-            Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
+            Section {
+                Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
+                    .accessibilityIdentifier("arrivalStatusButton")
+                Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+            }
+            Section {
+                Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }
+                    .accessibilityIdentifier("settingsButton")
+                Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
+            }
         }
         .accessibilityIdentifier("moreButton")
+    }
+
+    private func presentMorePanel(_ destination: Panel) {
+        focus.cancelPending()
+        if isWide {
+            expandedPanel = destination
+        } else {
+            sheetDetent = .large
+            panel = destination
+        }
     }
 
     private func showArrivalStatus() {
@@ -657,6 +656,8 @@ struct MapShell: View {
             DirectionsView(store: store, selection: $directionsSelection, onSelect: selectTrip, onShowMap: showTripOnMap, initialPlan: routeCanCollapse && stationStepsVisible ? selectedTrip : nil, onItineraryVisibilityChanged: { stationStepsVisible = $0 })
         case .alerts:
             SystemAlertsView(store: store, load: $systemAlerts)
+        case .settings:
+            StandClearSettingsView(locationAuthorization: location.status)
         case .nearby, .search:
             stationBrowser(search: mode == .search, expanded: expanded)
         }
