@@ -1586,8 +1586,8 @@ final class StandClearUITests: XCTestCase {
         let list = app.collectionViews["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertEqual(list.value as? String, "419")
-        let north = list.otherElements["stationArrivalCover-N"]
-        let south = list.otherElements["stationArrivalCover-S"]
+        let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+        let south = list.descendants(matching: .any)["stationArrivalCover-S"]
         XCTAssertTrue(north.waitForExistence(timeout: 5))
         XCTAssertTrue(south.waitForExistence(timeout: 5))
         XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
@@ -1670,8 +1670,12 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
         if !accessibilityText {
-            XCTAssertTrue(arrival.waitForExistence(timeout: 5))
-            XCTAssertTrue(list.frame.contains(arrival.frame), "The first station prediction should be visible without scrolling at standard text size")
+            let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+            let firstPrediction = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"]
+            XCTAssertTrue(north.waitForExistence(timeout: 5))
+            XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
+            XCTAssertTrue(list.frame.contains(north.frame), "The northbound scan card should be visible without scrolling at standard text size")
+            XCTAssertTrue(list.frame.contains(firstPrediction.frame), "The first prediction should be visible in the station cover without scrolling")
         }
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         first.name = expanded ? "Expanded station alerts and first arrival" : accessibilityText ? "Station status at largest accessibility text" : "Compact station alerts and first arrival"
@@ -1838,7 +1842,7 @@ final class StandClearUITests: XCTestCase {
         let regular = app.buttons["arrivalRow-ui-fixture-6-s:608:S"]
         // The short landscape control region scrolls independently of the map.
         let list = app.collectionViews.firstMatch
-        for _ in 0 ..< 3 where !regular.exists || regular.frame.maxY > list.frame.maxY {
+        for _ in 0 ..< 8 where !regular.exists || regular.frame.maxY > list.frame.maxY {
             list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
                 .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         }
