@@ -1590,7 +1590,7 @@ final class StandClearUITests: XCTestCase {
         let south = list.otherElements["stationArrivalCover-S"]
         XCTAssertTrue(north.waitForExistence(timeout: 5))
         XCTAssertTrue(south.waitForExistence(timeout: 5))
-        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"].exists)
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
         XCTAssertGreaterThanOrEqual(north.frame.height, 44)
@@ -1604,7 +1604,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true, readyControl: "directionsHere")
         XCTAssertEqual(list.value as? String, "419", "Layout adaptation must preserve station identity, not just its display name")
         XCTAssertTrue(app.navigationBars["Wall St"].exists)
-        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"].exists)
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
         XCTAssertFalse(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:230:N"].exists)
         let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         expanded.name = "Expanded station arrival cover preserves selected Wall St identity"
