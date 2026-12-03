@@ -1647,6 +1647,15 @@ final class StandClearUITests: XCTestCase {
         selectSearchResult("419", query: "Wall", in: app)
         let list = app.collectionViews["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        func reveal(_ element: XCUIElement) {
+            for _ in 0 ..< 12 {
+                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
+                    return
+                }
+                list.swipeUp()
+            }
+            XCTFail("Could not reveal \(element.identifier)")
+        }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
@@ -1663,11 +1672,6 @@ final class StandClearUITests: XCTestCase {
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
         let cover = list.otherElements["stationArrivalCover"]
         XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
-        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
-        retry.tap()
-        let summary = list.buttons["stationAlertsSummary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
         if !accessibilityText {
             let north = list.descendants(matching: .any)["stationArrivalCover-N"]
@@ -1677,20 +1681,16 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(list.frame.contains(north.frame), "The northbound scan card should be visible without scrolling at standard text size")
             XCTAssertTrue(list.frame.contains(firstPrediction.frame), "The first prediction should be visible in the station cover without scrolling")
         }
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        retry.tap()
+        let summary = list.buttons["stationAlertsSummary"]
+        reveal(summary)
+        XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         first.name = expanded ? "Expanded station alerts and first arrival" : accessibilityText ? "Station status at largest accessibility text" : "Compact station alerts and first arrival"
         first.lifetime = .keepAlways
         add(first)
 
-        func reveal(_ element: XCUIElement) {
-            for _ in 0 ..< 8 {
-                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
-                    return
-                }
-                list.swipeUp()
-            }
-            XCTFail("Could not reveal \(element.identifier)")
-        }
         reveal(summary)
         summary.tap()
         let advisory = list.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
@@ -1842,9 +1842,8 @@ final class StandClearUITests: XCTestCase {
         let regular = app.buttons["arrivalRow-ui-fixture-6-s:608:S"]
         // The short landscape control region scrolls independently of the map.
         let list = app.collectionViews.firstMatch
-        for _ in 0 ..< 8 where !regular.exists || regular.frame.maxY > list.frame.maxY {
-            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        for _ in 0 ..< 12 where !regular.exists || !list.frame.contains(regular.frame) {
+            list.swipeUp()
         }
         XCTAssertTrue(express.waitForExistence(timeout: 10))
         XCTAssertTrue(express.label.contains("6"))
