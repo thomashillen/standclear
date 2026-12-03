@@ -1567,6 +1567,52 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names", "-mapProvider", "Apple Maps"]
+        app.launch()
+        activatePermissionPrompt(in: app)
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields[unifiedSearchPrompt]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        guard focusSearchField(search, in: app) else { return }
+        search.typeText("Wall\n")
+        XCTAssertTrue(app.buttons["station-230"].waitForExistence(timeout: 5), "The fixture must expose a separate same-name station")
+        selectSearchResult("419", query: "Wall", in: app)
+
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(list.value as? String, "419")
+        let north = list.otherElements["stationArrivalCover-N"]
+        let south = list.otherElements["stationArrivalCover-S"]
+        XCTAssertTrue(north.waitForExistence(timeout: 5))
+        XCTAssertTrue(south.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"].exists)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
+        XCTAssertGreaterThanOrEqual(north.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(south.frame.height, 44)
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = "Compact station arrival cover with both directions"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "directionsHere")
+        XCTAssertEqual(list.value as? String, "419", "Layout adaptation must preserve station identity, not just its display name")
+        XCTAssertTrue(app.navigationBars["Wall St"].exists)
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"].exists)
+        XCTAssertFalse(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:230:N"].exists)
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Expanded station arrival cover preserves selected Wall St identity"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
+    @MainActor
     private func checkCompactStationDetails(accessibilityText: Bool, expanded: Bool = false) {
         let app = XCUIApplication()
         app.terminate()
@@ -1615,6 +1661,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
+        let cover = list.otherElements["stationArrivalCover"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
         let summary = list.buttons["stationAlertsSummary"]
