@@ -1652,16 +1652,27 @@ final class StandClearUITests: XCTestCase {
         func isVisible(_ element: XCUIElement) -> Bool {
             element.exists && element.frame.height > 0 && list.frame.intersects(element.frame) && element.isHittable
         }
+        func scrollToward(_ element: XCUIElement) {
+            if element.exists, element.frame.midY < list.frame.minY {
+                if element.frame.maxY > list.frame.minY {
+                    // A partially clipped row can have its center outside the
+                    // hittable pane. Move it down by a small, bounded amount;
+                    // a full swipe can carry this first row past the viewport.
+                    list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20))
+                        .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30)))
+                } else {
+                    list.swipeDown()
+                }
+            } else {
+                list.swipeUp()
+            }
+        }
         func reveal(_ element: XCUIElement) {
             for _ in 0 ..< 12 {
                 if isVisible(element) {
                     return
                 }
-                if element.exists, element.frame.maxY < list.frame.minY {
-                    list.swipeDown()
-                } else {
-                    list.swipeUp()
-                }
+                scrollToward(element)
             }
             XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
         }
@@ -1677,7 +1688,7 @@ final class StandClearUITests: XCTestCase {
                 if isVisible(element) {
                     return
                 }
-                list.swipeUp()
+                scrollToward(element)
             }
             XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
         }
