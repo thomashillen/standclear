@@ -1654,7 +1654,11 @@ final class StandClearUITests: XCTestCase {
                 if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
                     return
                 }
-                list.swipeUp()
+                if element.exists, element.frame.maxY < list.frame.minY {
+                    list.swipeDown()
+                } else {
+                    list.swipeUp()
+                }
             }
             XCTFail("Could not reveal \(element.identifier)")
         }
