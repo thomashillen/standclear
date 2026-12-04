@@ -1687,6 +1687,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
         let summary = list.buttons["stationAlertsSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
         reveal(summary)
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
