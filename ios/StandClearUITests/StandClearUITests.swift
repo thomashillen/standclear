@@ -1662,6 +1662,21 @@ final class StandClearUITests: XCTestCase {
             }
             XCTFail("Could not reveal \(element.identifier)")
         }
+        func revealFromTop(_ element: XCUIElement) {
+            // Lazy list rows outside the viewport are absent from the accessibility
+            // tree. Establish a deterministic starting edge, then discover the row
+            // while scrolling instead of waiting for it before it can be realized.
+            for _ in 0 ..< 8 {
+                list.swipeDown()
+            }
+            for _ in 0 ..< 16 {
+                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
+                    return
+                }
+                list.swipeUp()
+            }
+            XCTFail("Could not reveal \(element.identifier) from the top of the station list")
+        }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
@@ -1691,8 +1706,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
         let summary = list.buttons["stationAlertsSummary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        reveal(summary)
+        revealFromTop(summary)
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         first.name = expanded ? "Expanded station alerts and first arrival" : accessibilityText ? "Station status at largest accessibility text" : "Compact station alerts and first arrival"
