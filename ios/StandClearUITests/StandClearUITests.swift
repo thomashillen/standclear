@@ -1649,22 +1649,30 @@ final class StandClearUITests: XCTestCase {
         selectSearchResult("419", query: "Wall", in: app)
         let list = app.collectionViews["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        let listFrame = list.frame
+        let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        func dragList(from start: CGFloat, to end: CGFloat) {
+            appOrigin.withOffset(CGVector(dx: listFrame.midX, dy: listFrame.minY + listFrame.height * start))
+                .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
+                    dx: listFrame.midX,
+                    dy: listFrame.minY + listFrame.height * end
+                )))
+        }
         func isVisible(_ element: XCUIElement) -> Bool {
-            element.exists && element.frame.height > 0 && list.frame.intersects(element.frame) && element.isHittable
+            element.exists && element.frame.height > 0 && listFrame.intersects(element.frame) && element.isHittable
         }
         func scrollToward(_ element: XCUIElement) {
-            if element.exists, element.frame.midY < list.frame.minY {
-                if element.frame.maxY > list.frame.minY {
+            if element.exists, element.frame.midY < listFrame.minY {
+                if element.frame.maxY > listFrame.minY {
                     // A partially clipped row can have its center outside the
                     // hittable pane. Move it down by a small, bounded amount;
                     // a full swipe can carry this first row past the viewport.
-                    list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20))
-                        .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30)))
+                    dragList(from: 0.20, to: 0.30)
                 } else {
-                    list.swipeDown()
+                    dragList(from: 0.25, to: 0.75)
                 }
             } else {
-                list.swipeUp()
+                dragList(from: 0.75, to: 0.25)
             }
         }
         func reveal(_ element: XCUIElement) {
@@ -1674,14 +1682,14 @@ final class StandClearUITests: XCTestCase {
                 }
                 scrollToward(element)
             }
-            XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
+            XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(listFrame)")
         }
         func revealFromTop(_ element: XCUIElement) {
             // Lazy list rows outside the viewport are absent from the accessibility
             // tree. Establish a deterministic starting edge, then discover the row
             // while scrolling instead of waiting for it before it can be realized.
             for _ in 0 ..< 8 {
-                list.swipeDown()
+                dragList(from: 0.25, to: 0.75)
             }
             for _ in 0 ..< 16 {
                 _ = element.waitForExistence(timeout: 1)
@@ -1690,7 +1698,7 @@ final class StandClearUITests: XCTestCase {
                 }
                 scrollToward(element)
             }
-            XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
+            XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(listFrame)")
         }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
