@@ -547,6 +547,7 @@ private struct StationDirectionCover: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(group.direction.title)
                 .font(.headline)
+                .accessibilityIdentifier("stationArrivalCover-\(group.direction.rawValue)")
             if group.arrivals.isEmpty {
                 Text("No prediction")
                     .font(.subheadline)
@@ -561,8 +562,6 @@ private struct StationDirectionCover: View {
         .frame(minHeight: 44, alignment: .topLeading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(group.direction.title)
-        .accessibilityIdentifier("stationArrivalCover-\(group.direction.rawValue)")
     }
 }
 

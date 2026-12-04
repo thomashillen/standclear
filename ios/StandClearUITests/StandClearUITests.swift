@@ -1593,8 +1593,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
-        XCTAssertGreaterThanOrEqual(north.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(south.frame.height, 44)
+        XCTAssertEqual(north.label, "Northbound")
+        XCTAssertEqual(south.label, "Southbound")
+        XCTAssertTrue(list.frame.contains(north.frame))
+        XCTAssertTrue(list.frame.contains(south.frame))
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         compact.name = "Compact station arrival cover with both directions"
         compact.lifetime = .keepAlways
@@ -1678,7 +1680,8 @@ final class StandClearUITests: XCTestCase {
             let firstPrediction = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"]
             XCTAssertTrue(north.waitForExistence(timeout: 5))
             XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
-            XCTAssertTrue(list.frame.contains(north.frame), "The northbound scan card should be visible without scrolling at standard text size")
+            XCTAssertEqual(north.label, "Northbound")
+            XCTAssertTrue(list.frame.contains(north.frame), "The northbound scan heading should be visible without scrolling at standard text size")
             XCTAssertTrue(list.frame.contains(firstPrediction.frame), "The first prediction should be visible in the station cover without scrolling")
         }
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
