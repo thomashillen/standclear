@@ -1649,9 +1649,12 @@ final class StandClearUITests: XCTestCase {
         selectSearchResult("419", query: "Wall", in: app)
         let list = app.collectionViews["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        func isVisible(_ element: XCUIElement) -> Bool {
+            element.exists && element.frame.height > 0 && list.frame.intersects(element.frame) && element.isHittable
+        }
         func reveal(_ element: XCUIElement) {
             for _ in 0 ..< 12 {
-                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
+                if isVisible(element) {
                     return
                 }
                 if element.exists, element.frame.maxY < list.frame.minY {
@@ -1660,7 +1663,7 @@ final class StandClearUITests: XCTestCase {
                     list.swipeUp()
                 }
             }
-            XCTFail("Could not reveal \(element.identifier)")
+            XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
         }
         func revealFromTop(_ element: XCUIElement) {
             // Lazy list rows outside the viewport are absent from the accessibility
@@ -1670,12 +1673,13 @@ final class StandClearUITests: XCTestCase {
                 list.swipeDown()
             }
             for _ in 0 ..< 16 {
-                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
+                _ = element.waitForExistence(timeout: 1)
+                if isVisible(element) {
                     return
                 }
                 list.swipeUp()
             }
-            XCTFail("Could not reveal \(element.identifier) from the top of the station list")
+            XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(list.frame)")
         }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
