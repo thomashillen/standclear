@@ -1647,7 +1647,9 @@ final class StandClearUITests: XCTestCase {
         search.tap()
         search.typeText("Wall\n")
         selectSearchResult("419", query: "Wall", in: app)
-        let list = app.collectionViews["stationArrivalsList"]
+        // SwiftUI can reclassify this List in the accessibility hierarchy at
+        // largest text. Its identifier is stable even when its element type is not.
+        let list = app.descendants(matching: .any)["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         let listFrame = list.frame
         let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
@@ -1705,8 +1707,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
         if expanded {
             let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThan(list.frame.midX, window.midX, "Station details should occupy the expanded right-side control region")
-            XCTAssertLessThanOrEqual(list.frame.width, window.width / 2)
+            XCTAssertGreaterThan(listFrame.midX, window.midX, "Station details should occupy the expanded right-side control region")
+            XCTAssertLessThanOrEqual(listFrame.width, window.width / 2)
         }
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
