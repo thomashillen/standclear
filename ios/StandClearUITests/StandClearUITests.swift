@@ -1772,7 +1772,14 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(arrival.label.contains("Predicted in"))
         XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
         arrival.tap()
-        let clock = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", arrival.identifier, "Predicted arrival:")).firstMatch
+        // SwiftUI can expose DisclosureGroup content with either its explicit
+        // text identifier or the enclosing row identifier. At largest text the
+        // inserted clock can also begin outside the lazy List viewport.
+        let clock = app.staticTexts.matching(NSPredicate(
+            format: "(identifier == %@ OR identifier == %@) AND label BEGINSWITH %@",
+            arrival.identifier, "arrivalClockTime", "Predicted arrival:"
+        )).firstMatch
+        reveal(clock)
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         let detail = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         detail.name = expanded ? "Expanded station arrival clock disclosure" : accessibilityText ? "Station arrival at largest accessibility text" : "Station arrival clock disclosure"
