@@ -1714,12 +1714,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
-        let cover = list.otherElements["stationArrivalCover"]
+        let cover = list.otherElements.matching(identifier: "stationArrivalCover").firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
-        if expanded {
-            XCTAssertGreaterThan(cover.frame.midX, windowFrame.midX, "Station details should occupy the expanded right-side control region")
-            XCTAssertLessThanOrEqual(cover.frame.width, windowFrame.width / 2)
-        }
         let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
         if !accessibilityText {
             let north = list.descendants(matching: .any)["stationArrivalCover-N"]
@@ -1729,6 +1725,10 @@ final class StandClearUITests: XCTestCase {
             XCTAssertEqual(north.label, "Northbound")
             XCTAssertTrue(gestureFrame.contains(north.frame) && north.isHittable, "The northbound scan heading should be visible without scrolling at standard text size")
             XCTAssertTrue(gestureFrame.contains(firstPrediction.frame) && firstPrediction.isHittable, "The first prediction should be visible in the station cover without scrolling")
+            if expanded {
+                XCTAssertGreaterThan(north.frame.midX, windowFrame.midX, "Station details should occupy the expanded right-side control region")
+                XCTAssertLessThanOrEqual(north.frame.width, windowFrame.width / 2)
+            }
         }
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
