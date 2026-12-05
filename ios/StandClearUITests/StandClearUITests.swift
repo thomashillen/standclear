@@ -1704,22 +1704,24 @@ final class StandClearUITests: XCTestCase {
             attachStationState("Station reveal failure")
             XCTFail("Could not reveal element; \(elementState(element)), gestureFrame=\(gestureFrame)")
         }
-        func revealFromTop(_ element: XCUIElement) {
-            // Lazy list rows outside the viewport are absent from the accessibility
-            // tree. Establish a deterministic starting edge, then discover the row
-            // while scrolling instead of waiting for it before it can be realized.
-            for _ in 0 ..< 8 {
-                dragList(from: 0.25, to: 0.75)
-            }
-            for _ in 0 ..< 16 {
+        func revealAfterRetry(_ element: XCUIElement) {
+            // Retry is inside the alert-status row and the advisory summary is
+            // the next row. Keep that established position instead of first
+            // throwing the lazy List back to its top, where full-height swipes
+            // can pass the short summary between accessibility snapshots.
+            for _ in 0 ..< 12 {
                 _ = element.waitForExistence(timeout: 1)
                 if isVisible(element) {
                     return
                 }
-                scrollToward(element)
+                if element.exists, element.frame.midY < gestureFrame.minY {
+                    dragList(from: 0.35, to: 0.55)
+                } else {
+                    dragList(from: 0.65, to: 0.45)
+                }
             }
-            attachStationState("Station reveal-from-top failure")
-            XCTFail("Could not reveal element from the top of the station view; \(elementState(element)), gestureFrame=\(gestureFrame)")
+            attachStationState("Station post-Retry reveal failure")
+            XCTFail("Could not reveal the advisory immediately after Retry; \(elementState(element)), gestureFrame=\(gestureFrame)")
         }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
@@ -1751,7 +1753,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(stationTitle.exists, "Retry must keep the selected Station Details view open")
         attachStationState("Station immediately after Retry")
         let summary = app.buttons["stationAlertsSummary"]
-        revealFromTop(summary)
+        revealAfterRetry(summary)
         attachStationState("Station after bounded alert-summary reveal")
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
