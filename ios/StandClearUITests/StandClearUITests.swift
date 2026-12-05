@@ -1651,21 +1651,24 @@ final class StandClearUITests: XCTestCase {
         // largest text. Its identifier is stable even when its element type is not.
         let list = app.descendants(matching: .any)["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
-        let listFrame = list.frame
+        let windowFrame = app.windows.firstMatch.frame
+        let gestureFrame = expanded
+            ? CGRect(x: windowFrame.midX, y: windowFrame.minY, width: windowFrame.width / 2, height: windowFrame.height)
+            : windowFrame
         let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
         func dragList(from start: CGFloat, to end: CGFloat) {
-            appOrigin.withOffset(CGVector(dx: listFrame.midX, dy: listFrame.minY + listFrame.height * start))
+            appOrigin.withOffset(CGVector(dx: gestureFrame.midX, dy: gestureFrame.minY + gestureFrame.height * start))
                 .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
-                    dx: listFrame.midX,
-                    dy: listFrame.minY + listFrame.height * end
+                    dx: gestureFrame.midX,
+                    dy: gestureFrame.minY + gestureFrame.height * end
                 )))
         }
         func isVisible(_ element: XCUIElement) -> Bool {
-            element.exists && element.frame.height > 0 && listFrame.intersects(element.frame) && element.isHittable
+            element.exists && element.frame.height > 0 && gestureFrame.intersects(element.frame) && element.isHittable
         }
         func scrollToward(_ element: XCUIElement) {
-            if element.exists, element.frame.midY < listFrame.minY {
-                if element.frame.maxY > listFrame.minY {
+            if element.exists, element.frame.midY < gestureFrame.minY {
+                if element.frame.maxY > gestureFrame.minY {
                     // A partially clipped row can have its center outside the
                     // hittable pane. Move it down by a small, bounded amount;
                     // a full swipe can carry this first row past the viewport.
@@ -1684,7 +1687,7 @@ final class StandClearUITests: XCTestCase {
                 }
                 scrollToward(element)
             }
-            XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(listFrame)")
+            XCTFail("Could not reveal \(element.identifier); exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), gestureFrame=\(gestureFrame)")
         }
         func revealFromTop(_ element: XCUIElement) {
             // Lazy list rows outside the viewport are absent from the accessibility
@@ -1700,16 +1703,11 @@ final class StandClearUITests: XCTestCase {
                 }
                 scrollToward(element)
             }
-            XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), listFrame=\(listFrame)")
+            XCTFail("Could not reveal \(element.identifier) from the top of the station list; exists=\(element.exists), hittable=\(element.isHittable), elementFrame=\(element.frame), gestureFrame=\(gestureFrame)")
         }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
-        if expanded {
-            let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThan(listFrame.midX, window.midX, "Station details should occupy the expanded right-side control region")
-            XCTAssertLessThanOrEqual(listFrame.width, window.width / 2)
-        }
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(list.staticTexts["Alert status unconfirmed"].exists)
@@ -1718,6 +1716,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
         let cover = list.otherElements["stationArrivalCover"]
         XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
+        if expanded {
+            XCTAssertGreaterThan(cover.frame.midX, windowFrame.midX, "Station details should occupy the expanded right-side control region")
+            XCTAssertLessThanOrEqual(cover.frame.width, windowFrame.width / 2)
+        }
         let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
         if !accessibilityText {
             let north = list.descendants(matching: .any)["stationArrivalCover-N"]
@@ -1725,8 +1727,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(north.waitForExistence(timeout: 5))
             XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
             XCTAssertEqual(north.label, "Northbound")
-            XCTAssertTrue(list.frame.contains(north.frame), "The northbound scan heading should be visible without scrolling at standard text size")
-            XCTAssertTrue(list.frame.contains(firstPrediction.frame), "The first prediction should be visible in the station cover without scrolling")
+            XCTAssertTrue(gestureFrame.contains(north.frame) && north.isHittable, "The northbound scan heading should be visible without scrolling at standard text size")
+            XCTAssertTrue(gestureFrame.contains(firstPrediction.frame) && firstPrediction.isHittable, "The first prediction should be visible in the station cover without scrolling")
         }
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
