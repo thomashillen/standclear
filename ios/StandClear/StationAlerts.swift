@@ -300,7 +300,7 @@ private struct ServiceAlertSection: View {
     @State private var expanded = false
 
     var body: some View {
-        let matches = load.snapshot?.alerts.filter(includes) ?? []
+        let matches = prioritizedAlerts(load.snapshot?.alerts.filter(includes) ?? [])
         let evidence = load.evidence(at: now)
         Section {
             switch evidence {
@@ -448,6 +448,22 @@ private struct ServiceAlertSection: View {
             statusLabel("Service alerts unavailable", symbol: "wifi.exclamationmark", lastReported: lastReported)
             lineRetryButton
         }
+    }
+}
+
+func prioritizedAlerts(_ alerts: [StationAlert]) -> [StationAlert] {
+    alerts.enumerated().sorted { lhs, rhs in
+        let left = alertPriority(lhs.element.severity)
+        let right = alertPriority(rhs.element.severity)
+        return left == right ? lhs.offset < rhs.offset : left < right
+    }.map(\.element)
+}
+
+private func alertPriority(_ severity: String) -> Int {
+    switch severity {
+    case "severe": 0
+    case "warning": 1
+    default: 2
     }
 }
 
