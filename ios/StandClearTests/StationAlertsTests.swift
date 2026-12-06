@@ -4,6 +4,26 @@ import XCTest
 final class StationAlertsTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testAlertsPrioritizeUrgencyWhilePreservingFeedOrderWithinSeverity() {
+        func alert(_ id: String, severity: String) -> StationAlert {
+            StationAlert(id: id, header: id, description: "", effect: "", severity: severity,
+                         routeIds: [], stopIds: [], selectors: nil)
+        }
+
+        let alerts = [
+            alert("info-first", severity: "info"),
+            alert("warning-first", severity: "warning"),
+            alert("severe-first", severity: "severe"),
+            alert("warning-second", severity: "warning"),
+            alert("unknown", severity: "unknown"),
+            alert("severe-second", severity: "severe"),
+        ]
+
+        XCTAssertEqual(prioritizedAlerts(alerts).map(\.id), [
+            "severe-first", "severe-second", "warning-first", "warning-second", "info-first", "unknown",
+        ])
+    }
+
     func testAlertSummarySurfacesHighestUrgencyAndReadableCounts() {
         func alert(_ id: String, severity: String) -> StationAlert {
             StationAlert(id: id, header: "", description: "", effect: "", severity: severity,
