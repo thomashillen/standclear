@@ -3,6 +3,21 @@ import CoreLocation
 import XCTest
 
 final class DirectionsSelectionTests: XCTestCase {
+    func testDirectionStationSummariesDistinguishDuplicateNamesWithRoutes() {
+        let downtown = Station(id: "wall-downtown", stop: Stop(id: "wall-downtown", name: "Wall St", lat: 40.7, lng: -74, shapeIdx: 0),
+                               stopIDs: ["wall-downtown"], routes: ["4", "5"])
+        let crosstown = Station(id: "wall-crosstown", stop: Stop(id: "wall-crosstown", name: "Wall St", lat: 40.71, lng: -74, shapeIdx: 0),
+                                stopIDs: ["wall-crosstown"], routes: ["R", "W"])
+
+        let downtownSummary = DirectionStationSummary(station: downtown)
+        let crosstownSummary = DirectionStationSummary(station: crosstown)
+
+        XCTAssertEqual(downtownSummary.name, crosstownSummary.name)
+        XCTAssertEqual(downtownSummary.routes, ["4", "5"])
+        XCTAssertEqual(crosstownSummary.routes, ["R", "W"])
+        XCTAssertNotEqual(downtownSummary, crosstownSummary)
+    }
+
     func testSwapPreservesBothManualChoices() {
         var selection = DirectionsSelection(originID: "419", destinationID: "629")
         selection.swap()

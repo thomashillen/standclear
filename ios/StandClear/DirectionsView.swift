@@ -38,7 +38,9 @@ struct DirectionsView: View {
                     }
                     .modifier(ExpandedTransitToolbarModifier())
                 } label: {
-                    LabeledContent("From", value: selection.origin(in: store.stations)?.stop.name ?? "Choose station")
+                    LabeledContent("From") {
+                        DirectionStationValue(station: selection.origin(in: store.stations))
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -56,7 +58,9 @@ struct DirectionsView: View {
                     }
                     .modifier(ExpandedTransitToolbarModifier())
                 } label: {
-                    LabeledContent("To", value: selection.destination(in: store.stations)?.stop.name ?? "Choose station")
+                    LabeledContent("To") {
+                        DirectionStationValue(station: selection.destination(in: store.stations))
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -146,6 +150,39 @@ struct DirectionsView: View {
         }
         .onChange(of: selection) { _, _ in onSelect(nil) }
         .onChange(of: presentedPlan != nil) { _, shown in onItineraryVisibilityChanged(shown) }
+    }
+}
+
+struct DirectionStationSummary: Equatable {
+    let name: String
+    let routes: [String]
+
+    init(station: Station) {
+        name = station.stop.name
+        routes = station.routes
+    }
+}
+
+private struct DirectionStationValue: View {
+    let station: Station?
+
+    var body: some View {
+        if let station {
+            let summary = DirectionStationSummary(station: station)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(summary.name)
+                    RouteBadgeGroup(routes: summary.routes)
+                }
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(summary.name)
+                    RouteBadgeGroup(routes: summary.routes)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Choose station")
+        }
     }
 }
 
