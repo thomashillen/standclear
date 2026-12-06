@@ -1567,6 +1567,54 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names", "-mapProvider", "Apple Maps"]
+        app.launch()
+        activatePermissionPrompt(in: app)
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields[unifiedSearchPrompt]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        guard focusSearchField(search, in: app) else { return }
+        search.typeText("Wall\n")
+        XCTAssertTrue(app.buttons["station-230"].waitForExistence(timeout: 5), "The fixture must expose a separate same-name station")
+        selectSearchResult("419", query: "Wall", in: app)
+
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(list.value as? String, "419")
+        let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+        let south = list.descendants(matching: .any)["stationArrivalCover-S"]
+        XCTAssertTrue(north.waitForExistence(timeout: 5))
+        XCTAssertTrue(south.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
+        XCTAssertEqual(north.label, "Northbound")
+        XCTAssertEqual(south.label, "Southbound")
+        XCTAssertTrue(list.frame.contains(north.frame))
+        XCTAssertTrue(list.frame.contains(south.frame))
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = "Compact station arrival cover with both directions"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "directionsHere")
+        XCTAssertEqual(list.value as? String, "419", "Layout adaptation must preserve station identity, not just its display name")
+        XCTAssertTrue(app.navigationBars["Wall St"].exists)
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
+        XCTAssertFalse(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:230:N"].exists)
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Expanded station arrival cover preserves selected Wall St identity"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
+    @MainActor
     private func checkCompactStationDetails(accessibilityText: Bool, expanded: Bool = false) {
         let app = XCUIApplication()
         app.terminate()
@@ -1599,49 +1647,123 @@ final class StandClearUITests: XCTestCase {
         search.tap()
         search.typeText("Wall\n")
         selectSearchResult("419", query: "Wall", in: app)
-        let list = app.collectionViews["stationArrivalsList"]
+        // SwiftUI can reclassify this List in the accessibility hierarchy at
+        // largest text. Its identifier is stable even when its element type is not.
+        let list = app.descendants(matching: .any)["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        let windowFrame = app.windows.firstMatch.frame
+        let gestureFrame = expanded
+            ? CGRect(x: windowFrame.midX, y: windowFrame.minY, width: windowFrame.width / 2, height: windowFrame.height)
+            : windowFrame
+        let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        func dragList(from start: CGFloat, to end: CGFloat) {
+            appOrigin.withOffset(CGVector(dx: gestureFrame.midX, dy: gestureFrame.minY + gestureFrame.height * start))
+                .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
+                    dx: gestureFrame.midX,
+                    dy: gestureFrame.minY + gestureFrame.height * end
+                )))
+        }
+        func isVisible(_ element: XCUIElement) -> Bool {
+            element.exists && element.frame.height > 0 && gestureFrame.intersects(element.frame) && element.isHittable
+        }
+        func attachStationState(_ name: String) {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let hierarchy = XCTAttachment(string: String(app.debugDescription.prefix(40_000)))
+            hierarchy.name = "\(name) accessibility hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        func elementState(_ element: XCUIElement) -> String {
+            guard element.exists else { return "exists=false" }
+            return "exists=true, identifier=\(element.identifier), hittable=\(element.isHittable), frame=\(element.frame)"
+        }
+        func scrollToward(_ element: XCUIElement) {
+            if element.exists, element.frame.midY < gestureFrame.minY {
+                if element.frame.maxY > gestureFrame.minY {
+                    // A partially clipped row can have its center outside the
+                    // hittable pane. Move it down by a small, bounded amount;
+                    // a full swipe can carry this first row past the viewport.
+                    dragList(from: 0.20, to: 0.30)
+                } else {
+                    dragList(from: 0.25, to: 0.75)
+                }
+            } else {
+                dragList(from: 0.75, to: 0.25)
+            }
+        }
+        func reveal(_ element: XCUIElement) {
+            for _ in 0 ..< 12 {
+                if isVisible(element) {
+                    return
+                }
+                scrollToward(element)
+            }
+            attachStationState("Station reveal failure")
+            XCTFail("Could not reveal element; \(elementState(element)), gestureFrame=\(gestureFrame)")
+        }
+        func revealAfterRetry(_ element: XCUIElement) {
+            // Retry is inside the alert-status row and the advisory summary is
+            // the next row. Keep that established position instead of first
+            // throwing the lazy List back to its top, where full-height swipes
+            // can pass the short summary between accessibility snapshots.
+            for _ in 0 ..< 12 {
+                _ = element.waitForExistence(timeout: 1)
+                if isVisible(element) {
+                    return
+                }
+                if element.exists, element.frame.midY < gestureFrame.minY {
+                    dragList(from: 0.35, to: 0.55)
+                } else {
+                    dragList(from: 0.65, to: 0.45)
+                }
+            }
+            attachStationState("Station post-Retry reveal failure")
+            XCTFail("Could not reveal the advisory immediately after Retry; \(elementState(element)), gestureFrame=\(gestureFrame)")
+        }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
-        if expanded {
-            let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThan(list.frame.midX, window.midX, "Station details should occupy the expanded right-side control region")
-            XCTAssertLessThanOrEqual(list.frame.width, window.width / 2)
-        }
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(list.staticTexts["Alert status unconfirmed"].exists)
         XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
+        let cover = list.otherElements.matching(identifier: "stationArrivalCover").firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
+        let arrival = app.buttons["arrivalRow-ui-fixture-4-n:419:N"]
+        if !accessibilityText {
+            let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+            let firstPrediction = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"]
+            XCTAssertTrue(north.waitForExistence(timeout: 5))
+            XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
+            XCTAssertEqual(north.label, "Northbound")
+            XCTAssertTrue(gestureFrame.contains(north.frame) && north.isHittable, "The northbound scan heading should be visible without scrolling at standard text size")
+            XCTAssertTrue(gestureFrame.contains(firstPrediction.frame) && firstPrediction.isHittable, "The first prediction should be visible in the station cover without scrolling")
+            if expanded {
+                XCTAssertGreaterThan(north.frame.midX, windowFrame.midX, "Station details should occupy the expanded right-side control region")
+                XCTAssertLessThanOrEqual(north.frame.width, windowFrame.width / 2)
+            }
+        }
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
-        let summary = list.buttons["stationAlertsSummary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(stationTitle.exists, "Retry must keep the selected Station Details view open")
+        attachStationState("Station immediately after Retry")
+        let summary = app.buttons["stationAlertsSummary"]
+        revealAfterRetry(summary)
+        attachStationState("Station after bounded alert-summary reveal")
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
-        let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
-        if !accessibilityText {
-            XCTAssertTrue(arrival.waitForExistence(timeout: 5))
-            XCTAssertTrue(list.frame.contains(arrival.frame), "The first station prediction should be visible without scrolling at standard text size")
-        }
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         first.name = expanded ? "Expanded station alerts and first arrival" : accessibilityText ? "Station status at largest accessibility text" : "Compact station alerts and first arrival"
         first.lifetime = .keepAlways
         add(first)
 
-        func reveal(_ element: XCUIElement) {
-            for _ in 0 ..< 8 {
-                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
-                    return
-                }
-                list.swipeUp()
-            }
-            XCTFail("Could not reveal \(element.identifier)")
-        }
         reveal(summary)
         summary.tap()
-        let advisory = list.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
+        let advisory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
         XCTAssertTrue(advisory.waitForExistence(timeout: 5))
         summary.tap()
         reveal(arrival)
@@ -1650,7 +1772,14 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(arrival.label.contains("Predicted in"))
         XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
         arrival.tap()
-        let clock = list.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", arrival.identifier, "Predicted arrival:")).firstMatch
+        // SwiftUI can expose DisclosureGroup content with either its explicit
+        // text identifier or the enclosing row identifier. At largest text the
+        // inserted clock can also begin outside the lazy List viewport.
+        let clock = app.staticTexts.matching(NSPredicate(
+            format: "(identifier == %@ OR identifier == %@) AND label BEGINSWITH %@",
+            arrival.identifier, "arrivalClockTime", "Predicted arrival:"
+        )).firstMatch
+        reveal(clock)
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         let detail = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         detail.name = expanded ? "Expanded station arrival clock disclosure" : accessibilityText ? "Station arrival at largest accessibility text" : "Station arrival clock disclosure"
@@ -1790,9 +1919,8 @@ final class StandClearUITests: XCTestCase {
         let regular = app.buttons["arrivalRow-ui-fixture-6-s:608:S"]
         // The short landscape control region scrolls independently of the map.
         let list = app.collectionViews.firstMatch
-        for _ in 0 ..< 3 where !regular.exists || regular.frame.maxY > list.frame.maxY {
-            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        for _ in 0 ..< 12 where !regular.exists || !list.frame.contains(regular.frame) {
+            list.swipeUp()
         }
         XCTAssertTrue(express.waitForExistence(timeout: 10))
         XCTAssertTrue(express.label.contains("6"))
