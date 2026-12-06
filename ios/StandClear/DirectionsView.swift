@@ -172,11 +172,16 @@ private struct DirectionStationValue: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     Text(summary.name)
-                    RouteBadgeGroup(routes: summary.routes)
+                    HStack(spacing: 4) {
+                        ForEach(summary.routes, id: \.self) { route in
+                            RouteBadge(routeID: route)
+                        }
+                    }
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(summary.name)
-                    RouteBadgeGroup(routes: summary.routes)
+                    Text("Routes: \(summary.routes.map(RouteBadge.displayID).joined(separator: " · "))")
+                        .font(.subheadline)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
