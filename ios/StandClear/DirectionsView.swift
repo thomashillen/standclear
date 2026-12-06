@@ -101,7 +101,7 @@ struct DirectionsView: View {
                                         Text(plan.routeChoiceTitle(in: store.lines))
                                             .font(.headline)
                                         ForEach(plan.legs) { leg in
-                                            TripRouteLabels(routes: leg.routeIDs, store: store)
+                                            TripRouteLabels(routes: leg.routeIDs)
                                         }
                                         Text("\(plan.totalStops) stops")
                                             .foregroundStyle(.secondary)
@@ -211,7 +211,7 @@ private struct TripItineraryView: View {
                     } else {
                         Text(stopName(leg.boardStopId)).font(.headline)
                     }
-                    TripRouteLabels(routes: leg.routeIDs, store: store)
+                    TripRouteLabels(routes: leg.routeIDs)
                     Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
                     Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
                     DeparturePredictionView(leg: leg, store: store, isTransfer: index > 0)
@@ -302,17 +302,8 @@ private struct DeparturePredictionView: View {
 
 private struct TripRouteLabels: View {
     let routes: [String]
-    let store: TransitStore
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                ForEach(routes, id: \.self) { route in
-                    RouteBadge(routeID: route, color: store.lines.first { $0.routeId == route }?.color ?? "808080")
-                }
-            }
-            Text(routes.map(RouteBadge.displayID).joined(separator: " · "))
-                .font(.subheadline)
-        }
+        RouteBadgeGroup(routes: routes)
     }
 }
