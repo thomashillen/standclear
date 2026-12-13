@@ -240,6 +240,31 @@ struct StationAlertsLoad {
     }
 }
 
+struct ServiceAlertSummary: Equatable {
+    let countText: String
+    let statusText: String?
+    let systemImage: String?
+
+    init(alerts: [StationAlert]) {
+        countText = "\(alerts.count) \(alerts.count == 1 ? "advisory" : "advisories")"
+        let severe = alerts.filter { $0.severity == "severe" }.count
+        let warning = alerts.filter { $0.severity == "warning" }.count
+        if severe > 0 {
+            statusText = "\(severe) severe"
+            systemImage = "exclamationmark.triangle.fill"
+        } else if warning > 0 {
+            statusText = "\(warning) \(warning == 1 ? "warning" : "warnings")"
+            systemImage = "exclamationmark.triangle"
+        } else if !alerts.isEmpty {
+            statusText = "Information"
+            systemImage = "info.circle"
+        } else {
+            statusText = nil
+            systemImage = nil
+        }
+    }
+}
+
 struct StationAlertSection: View {
     let station: Station
     let load: StationAlertsLoad
@@ -275,7 +300,7 @@ private struct ServiceAlertSection: View {
     @State private var expanded = false
 
     var body: some View {
-        let matches = load.snapshot?.alerts.filter(includes) ?? []
+        let matches = prioritizedAlerts(load.snapshot?.alerts.filter(includes) ?? [])
         let evidence = load.evidence(at: now)
         Section {
             switch evidence {
@@ -302,7 +327,6 @@ private struct ServiceAlertSection: View {
                 }
             }
             if load.snapshot?.available != false, !matches.isEmpty {
-                let severeCount = matches.filter { $0.severity == "severe" }.count
                 if systemwide {
                     ForEach(matches) { alert in
                         DisclosureGroup {
@@ -345,12 +369,7 @@ private struct ServiceAlertSection: View {
                             .accessibilityElement(children: .combine)
                         }
                     } label: {
-                        let count = "\(matches.count) \(matches.count == 1 ? "advisory" : "advisories")"
-                        if severeCount > 0 {
-                            Label("\(count) · \(severeCount) severe", systemImage: "exclamationmark.triangle.fill")
-                        } else {
-                            Text(count)
-                        }
+                        ServiceAlertSummaryLabel(summary: ServiceAlertSummary(alerts: matches))
                     }
                     .accessibilityIdentifier(summaryIdentifier)
                 }
@@ -428,6 +447,41 @@ private struct ServiceAlertSection: View {
         } else {
             statusLabel("Service alerts unavailable", symbol: "wifi.exclamationmark", lastReported: lastReported)
             lineRetryButton
+        }
+    }
+}
+
+func prioritizedAlerts(_ alerts: [StationAlert]) -> [StationAlert] {
+    alerts.enumerated().sorted { lhs, rhs in
+        let left = alertPriority(lhs.element.severity)
+        let right = alertPriority(rhs.element.severity)
+        return left == right ? lhs.offset < rhs.offset : left < right
+    }.map(\.element)
+}
+
+private func alertPriority(_ severity: String) -> Int {
+    switch severity {
+    case "severe": 0
+    case "warning": 1
+    default: 2
+    }
+}
+
+private struct ServiceAlertSummaryLabel: View {
+    let summary: ServiceAlertSummary
+
+    var body: some View {
+        if let status = summary.statusText, let symbol = summary.systemImage {
+            ViewThatFits(in: .horizontal) {
+                Label("\(summary.countText) · \(status)", systemImage: symbol)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.countText)
+                    Label(status, systemImage: symbol)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(summary.countText)
         }
     }
 }

@@ -1018,29 +1018,50 @@ final class StandClearUITests: XCTestCase {
         let map = nativeMap(in: app)
         XCTAssertTrue(map.waitForExistence(timeout: 10))
         map.pinch(withScale: 2, velocity: 1)
-        let train = map.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Route 1 train. Estimated position.")).firstMatch
-        let reference = map.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Route 4 train. Estimated position.")).firstMatch
-        XCTAssertTrue(train.waitForExistence(timeout: 10))
-        XCTAssertTrue(reference.waitForExistence(timeout: 10))
 
         func observeMovement(_ visit: String) {
-            let start = train.frame
-            let fixed = reference.frame
+            var observations = ["phase=\(visit)"]
+            var baseline: (train: CGRect, reference: CGRect)?
+            let readyDeadline = ProcessInfo.processInfo.systemUptime + 10
+            let markersReady = NSPredicate { _, _ in MainActor.assumeIsolated {
+                guard ProcessInfo.processInfo.systemUptime <= readyDeadline,
+                      let frames = self.temporalTrainFrames(in: app, phase: visit, observations: &observations)
+                else { return false }
+                baseline = frames
+                return ProcessInfo.processInfo.systemUptime <= readyDeadline
+            } }
+            let foundMarkers = waitForMapObservation(markersReady, in: app, deadline: readyDeadline)
+            XCTAssertTrue(foundMarkers, "Both unique temporal train markers must be available — \(visit)")
+            guard let baseline else {
+                recordGeometryObservations(observations, context: "Temporal train movement — \(visit)")
+                recordGeometryFailure(in: app, context: "Temporal train movement — \(visit)")
+                return
+            }
+            let start = baseline.train
+            let fixed = baseline.reference
             XCTAssertGreaterThan(start.width, 0)
             XCTAssertGreaterThan(fixed.width, 0)
             let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             before.name = "Temporal train before movement — \(visit)"
             before.lifetime = .keepAlways
             add(before)
+            let deadline = ProcessInfo.processInfo.systemUptime + 16
             let moves = NSPredicate { _, _ in MainActor.assumeIsolated {
-                guard train.exists, reference.exists else { return false }
-                let next = train.frame
-                let stationary = reference.frame
-                return hypot(next.midX - start.midX, next.midY - start.midY) > 1 &&
-                    hypot(stationary.midX - fixed.midX, stationary.midY - fixed.midY) < 0.5
+                guard ProcessInfo.processInfo.systemUptime <= deadline,
+                      let frames = self.temporalTrainFrames(in: app, phase: visit, observations: &observations)
+                else { return false }
+                let trainDelta = hypot(frames.train.midX - start.midX, frames.train.midY - start.midY)
+                let referenceDelta = hypot(frames.reference.midX - fixed.midX, frames.reference.midY - fixed.midY)
+                let end = ProcessInfo.processInfo.systemUptime
+                observations.append("phase=\(visit), trainDelta=\(trainDelta), referenceDelta=\(referenceDelta), end=\(end), deadline=\(deadline)")
+                return end <= deadline && trainDelta > 1 && referenceDelta < 0.5
             } }
-            expectation(for: moves, evaluatedWith: train)
-            waitForExpectations(timeout: 16)
+            let moved = waitForMapObservation(moves, in: app, deadline: deadline)
+            XCTAssertTrue(moved, "Route 1 must move relative to the stationary Route 4 reference — \(visit)")
+            recordGeometryObservations(observations, context: "Temporal train movement — \(visit)")
+            if !moved {
+                recordGeometryFailure(in: app, context: "Temporal train movement — \(visit)")
+            }
             let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             after.name = "Temporal train advanced against fixed reference — \(visit)"
             after.lifetime = .keepAlways
@@ -1050,8 +1071,6 @@ final class StandClearUITests: XCTestCase {
         observeMovement("initial foreground")
         enterBackground(in: app, probe: lifecycle)
         app.activate()
-        XCTAssertTrue(train.waitForExistence(timeout: 10))
-        XCTAssertTrue(reference.waitForExistence(timeout: 10))
         observeMovement("foreground reentry")
     }
 
@@ -4442,6 +4461,32 @@ final class StandClearUITests: XCTestCase {
             observations.append("app.snapshot: error=\(error), end=\(ProcessInfo.processInfo.systemUptime)")
             return nil
         }
+    }
+
+    @MainActor
+    private func temporalTrainFrames(in app: XCUIApplication, phase: String, observations: inout [String])
+        -> (train: CGRect, reference: CGRect)?
+    {
+        let queryStart = ProcessInfo.processInfo.systemUptime
+        let snapshot = geometrySnapshot(in: app, observations: &observations)
+        let trainLabel = "Route 1 train. Estimated position."
+        let referenceLabel = "Route 4 train. Estimated position."
+        let trains = snapshot?.descendants.filter { $0.label == trainLabel } ?? []
+        let references = snapshot?.descendants.filter { $0.label == referenceLabel } ?? []
+        let queryEnd = ProcessInfo.processInfo.systemUptime
+        observations.append("phase=\(phase), pairedSnapshotStart=\(queryStart), pairedSnapshotEnd=\(queryEnd), duration=\(queryEnd - queryStart), route1Matches=\(trains.count), route4Matches=\(references.count)")
+        guard trains.count == 1, references.count == 1,
+              let train = trains.first?.frame, let reference = references.first?.frame,
+              train.minX.isFinite, train.minY.isFinite, train.width.isFinite, train.height.isFinite,
+              train.width > 0, train.height > 0,
+              reference.minX.isFinite, reference.minY.isFinite,
+              reference.width.isFinite, reference.height.isFinite,
+              reference.width > 0, reference.height > 0
+        else {
+            observations.append("phase=\(phase), route1Frames=\(trains.map(\.frame)), route4Frames=\(references.map(\.frame))")
+            return nil
+        }
+        return (train, reference)
     }
 
     @MainActor
