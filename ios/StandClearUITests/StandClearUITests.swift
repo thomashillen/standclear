@@ -2229,6 +2229,39 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts() {
+        let app = launchForMoreMenu(accessibilityText: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["moreButton"].tap()
+        app.buttons["linesButton"].tap()
+
+        let list = app.collectionViews["lineList"]
+        let line = app.buttons["line-4"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        XCTAssertTrue((line.value as? String)?.contains(" to ") == true,
+                      "The full regular-pattern endpoints must remain available at large text")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
+                      "The adaptive line row must stay within the compact cover")
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = "Compact Lines rows at accessibility XXXL"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "line-4")
+        XCTAssertTrue(app.navigationBars["Lines"].exists)
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        XCTAssertTrue(list.frame.intersects(line.frame))
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Expanded Lines rows at accessibility XXXL"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
+    @MainActor
     func testStationShowsExpressOnlyServiceAdvisory() {
         let app = XCUIApplication()
         defer { XCUIDevice.shared.orientation = .portrait }
