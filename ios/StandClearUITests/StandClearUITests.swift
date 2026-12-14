@@ -1018,29 +1018,50 @@ final class StandClearUITests: XCTestCase {
         let map = nativeMap(in: app)
         XCTAssertTrue(map.waitForExistence(timeout: 10))
         map.pinch(withScale: 2, velocity: 1)
-        let train = map.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Route 1 train. Estimated position.")).firstMatch
-        let reference = map.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Route 4 train. Estimated position.")).firstMatch
-        XCTAssertTrue(train.waitForExistence(timeout: 10))
-        XCTAssertTrue(reference.waitForExistence(timeout: 10))
 
         func observeMovement(_ visit: String) {
-            let start = train.frame
-            let fixed = reference.frame
+            var observations = ["phase=\(visit)"]
+            var baseline: (train: CGRect, reference: CGRect)?
+            let readyDeadline = ProcessInfo.processInfo.systemUptime + 10
+            let markersReady = NSPredicate { _, _ in MainActor.assumeIsolated {
+                guard ProcessInfo.processInfo.systemUptime <= readyDeadline,
+                      let frames = self.temporalTrainFrames(in: app, phase: visit, observations: &observations)
+                else { return false }
+                baseline = frames
+                return ProcessInfo.processInfo.systemUptime <= readyDeadline
+            } }
+            let foundMarkers = waitForMapObservation(markersReady, in: app, deadline: readyDeadline)
+            XCTAssertTrue(foundMarkers, "Both unique temporal train markers must be available — \(visit)")
+            guard let baseline else {
+                recordGeometryObservations(observations, context: "Temporal train movement — \(visit)")
+                recordGeometryFailure(in: app, context: "Temporal train movement — \(visit)")
+                return
+            }
+            let start = baseline.train
+            let fixed = baseline.reference
             XCTAssertGreaterThan(start.width, 0)
             XCTAssertGreaterThan(fixed.width, 0)
             let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             before.name = "Temporal train before movement — \(visit)"
             before.lifetime = .keepAlways
             add(before)
+            let deadline = ProcessInfo.processInfo.systemUptime + 16
             let moves = NSPredicate { _, _ in MainActor.assumeIsolated {
-                guard train.exists, reference.exists else { return false }
-                let next = train.frame
-                let stationary = reference.frame
-                return hypot(next.midX - start.midX, next.midY - start.midY) > 1 &&
-                    hypot(stationary.midX - fixed.midX, stationary.midY - fixed.midY) < 0.5
+                guard ProcessInfo.processInfo.systemUptime <= deadline,
+                      let frames = self.temporalTrainFrames(in: app, phase: visit, observations: &observations)
+                else { return false }
+                let trainDelta = hypot(frames.train.midX - start.midX, frames.train.midY - start.midY)
+                let referenceDelta = hypot(frames.reference.midX - fixed.midX, frames.reference.midY - fixed.midY)
+                let end = ProcessInfo.processInfo.systemUptime
+                observations.append("phase=\(visit), trainDelta=\(trainDelta), referenceDelta=\(referenceDelta), end=\(end), deadline=\(deadline)")
+                return end <= deadline && trainDelta > 1 && referenceDelta < 0.5
             } }
-            expectation(for: moves, evaluatedWith: train)
-            waitForExpectations(timeout: 16)
+            let moved = waitForMapObservation(moves, in: app, deadline: deadline)
+            XCTAssertTrue(moved, "Route 1 must move relative to the stationary Route 4 reference — \(visit)")
+            recordGeometryObservations(observations, context: "Temporal train movement — \(visit)")
+            if !moved {
+                recordGeometryFailure(in: app, context: "Temporal train movement — \(visit)")
+            }
             let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             after.name = "Temporal train advanced against fixed reference — \(visit)"
             after.lifetime = .keepAlways
@@ -1050,8 +1071,6 @@ final class StandClearUITests: XCTestCase {
         observeMovement("initial foreground")
         enterBackground(in: app, probe: lifecycle)
         app.activate()
-        XCTAssertTrue(train.waitForExistence(timeout: 10))
-        XCTAssertTrue(reference.waitForExistence(timeout: 10))
         observeMovement("foreground reentry")
     }
 
@@ -1567,6 +1586,54 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names", "-mapProvider", "Apple Maps"]
+        app.launch()
+        activatePermissionPrompt(in: app)
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields[unifiedSearchPrompt]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        guard focusSearchField(search, in: app) else { return }
+        search.typeText("Wall\n")
+        XCTAssertTrue(app.buttons["station-230"].waitForExistence(timeout: 5), "The fixture must expose a separate same-name station")
+        selectSearchResult("419", query: "Wall", in: app)
+
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(list.value as? String, "419")
+        let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+        let south = list.descendants(matching: .any)["stationArrivalCover-S"]
+        XCTAssertTrue(north.waitForExistence(timeout: 5))
+        XCTAssertTrue(south.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
+        XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
+        XCTAssertEqual(north.label, "Northbound")
+        XCTAssertEqual(south.label, "Southbound")
+        XCTAssertTrue(list.frame.contains(north.frame))
+        XCTAssertTrue(list.frame.contains(south.frame))
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = "Compact station arrival cover with both directions"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "directionsHere")
+        XCTAssertEqual(list.value as? String, "419", "Layout adaptation must preserve station identity, not just its display name")
+        XCTAssertTrue(app.navigationBars["Wall St"].exists)
+        XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
+        XCTAssertFalse(list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:230:N"].exists)
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Expanded station arrival cover preserves selected Wall St identity"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
+    @MainActor
     private func checkCompactStationDetails(accessibilityText: Bool, expanded: Bool = false) {
         let app = XCUIApplication()
         app.terminate()
@@ -1599,49 +1666,123 @@ final class StandClearUITests: XCTestCase {
         search.tap()
         search.typeText("Wall\n")
         selectSearchResult("419", query: "Wall", in: app)
-        let list = app.collectionViews["stationArrivalsList"]
+        // SwiftUI can reclassify this List in the accessibility hierarchy at
+        // largest text. Its identifier is stable even when its element type is not.
+        let list = app.descendants(matching: .any)["stationArrivalsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        let windowFrame = app.windows.firstMatch.frame
+        let gestureFrame = expanded
+            ? CGRect(x: windowFrame.midX, y: windowFrame.minY, width: windowFrame.width / 2, height: windowFrame.height)
+            : windowFrame
+        let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        func dragList(from start: CGFloat, to end: CGFloat) {
+            appOrigin.withOffset(CGVector(dx: gestureFrame.midX, dy: gestureFrame.minY + gestureFrame.height * start))
+                .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
+                    dx: gestureFrame.midX,
+                    dy: gestureFrame.minY + gestureFrame.height * end
+                )))
+        }
+        func isVisible(_ element: XCUIElement) -> Bool {
+            element.exists && element.frame.height > 0 && gestureFrame.intersects(element.frame) && element.isHittable
+        }
+        func attachStationState(_ name: String) {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let hierarchy = XCTAttachment(string: String(app.debugDescription.prefix(40_000)))
+            hierarchy.name = "\(name) accessibility hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        func elementState(_ element: XCUIElement) -> String {
+            guard element.exists else { return "exists=false" }
+            return "exists=true, identifier=\(element.identifier), hittable=\(element.isHittable), frame=\(element.frame)"
+        }
+        func scrollToward(_ element: XCUIElement) {
+            if element.exists, element.frame.midY < gestureFrame.minY {
+                if element.frame.maxY > gestureFrame.minY {
+                    // A partially clipped row can have its center outside the
+                    // hittable pane. Move it down by a small, bounded amount;
+                    // a full swipe can carry this first row past the viewport.
+                    dragList(from: 0.20, to: 0.30)
+                } else {
+                    dragList(from: 0.25, to: 0.75)
+                }
+            } else {
+                dragList(from: 0.75, to: 0.25)
+            }
+        }
+        func reveal(_ element: XCUIElement) {
+            for _ in 0 ..< 12 {
+                if isVisible(element) {
+                    return
+                }
+                scrollToward(element)
+            }
+            attachStationState("Station reveal failure")
+            XCTFail("Could not reveal element; \(elementState(element)), gestureFrame=\(gestureFrame)")
+        }
+        func revealAfterRetry(_ element: XCUIElement) {
+            // Retry is inside the alert-status row and the advisory summary is
+            // the next row. Keep that established position instead of first
+            // throwing the lazy List back to its top, where full-height swipes
+            // can pass the short summary between accessibility snapshots.
+            for _ in 0 ..< 12 {
+                _ = element.waitForExistence(timeout: 1)
+                if isVisible(element) {
+                    return
+                }
+                if element.exists, element.frame.midY < gestureFrame.minY {
+                    dragList(from: 0.35, to: 0.55)
+                } else {
+                    dragList(from: 0.65, to: 0.45)
+                }
+            }
+            attachStationState("Station post-Retry reveal failure")
+            XCTFail("Could not reveal the advisory immediately after Retry; \(elementState(element)), gestureFrame=\(gestureFrame)")
+        }
         let stationTitle = app.navigationBars["Wall St"].staticTexts["Wall St"]
         XCTAssertTrue(stationTitle.waitForExistence(timeout: 5), "Station identity must remain visible alongside native toolbar actions")
         XCTAssertGreaterThan(stationTitle.frame.width, 0)
-        if expanded {
-            let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThan(list.frame.midX, window.midX, "Station details should occupy the expanded right-side control region")
-            XCTAssertLessThanOrEqual(list.frame.width, window.width / 2)
-        }
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(list.staticTexts["Alert status unconfirmed"].exists)
         XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
+        let cover = list.otherElements.matching(identifier: "stationArrivalCover").firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "Both arrival directions should lead the station cover")
+        let arrival = app.buttons["arrivalRow-ui-fixture-4-n:419:N"]
+        if !accessibilityText {
+            let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+            let firstPrediction = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"]
+            XCTAssertTrue(north.waitForExistence(timeout: 5))
+            XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
+            XCTAssertEqual(north.label, "Northbound")
+            XCTAssertTrue(gestureFrame.contains(north.frame) && north.isHittable, "The northbound scan heading should be visible without scrolling at standard text size")
+            XCTAssertTrue(gestureFrame.contains(firstPrediction.frame) && firstPrediction.isHittable, "The first prediction should be visible in the station cover without scrolling")
+            if expanded {
+                XCTAssertGreaterThan(north.frame.midX, windowFrame.midX, "Station details should occupy the expanded right-side control region")
+                XCTAssertLessThanOrEqual(north.frame.width, windowFrame.width / 2)
+            }
+        }
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         retry.tap()
-        let summary = list.buttons["stationAlertsSummary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(stationTitle.exists, "Retry must keep the selected Station Details view open")
+        attachStationState("Station immediately after Retry")
+        let summary = app.buttons["stationAlertsSummary"]
+        revealAfterRetry(summary)
+        attachStationState("Station after bounded alert-summary reveal")
         XCTAssertTrue(summary.label.contains("1 severe"), "Stale evidence must retain the last reported advisory and its severity")
-        let arrival = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
-        if !accessibilityText {
-            XCTAssertTrue(arrival.waitForExistence(timeout: 5))
-            XCTAssertTrue(list.frame.contains(arrival.frame), "The first station prediction should be visible without scrolling at standard text size")
-        }
         let first = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         first.name = expanded ? "Expanded station alerts and first arrival" : accessibilityText ? "Station status at largest accessibility text" : "Compact station alerts and first arrival"
         first.lifetime = .keepAlways
         add(first)
 
-        func reveal(_ element: XCUIElement) {
-            for _ in 0 ..< 8 {
-                if element.exists, element.frame.height > 0, list.frame.contains(element.frame), element.isHittable {
-                    return
-                }
-                list.swipeUp()
-            }
-            XCTFail("Could not reveal \(element.identifier)")
-        }
         reveal(summary)
         summary.tap()
-        let advisory = list.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
+        let advisory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
         XCTAssertTrue(advisory.waitForExistence(timeout: 5))
         summary.tap()
         reveal(arrival)
@@ -1650,7 +1791,14 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(arrival.label.contains("Predicted in"))
         XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
         arrival.tap()
-        let clock = list.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", arrival.identifier, "Predicted arrival:")).firstMatch
+        // SwiftUI can expose DisclosureGroup content with either its explicit
+        // text identifier or the enclosing row identifier. At largest text the
+        // inserted clock can also begin outside the lazy List viewport.
+        let clock = app.staticTexts.matching(NSPredicate(
+            format: "(identifier == %@ OR identifier == %@) AND label BEGINSWITH %@",
+            arrival.identifier, "arrivalClockTime", "Predicted arrival:"
+        )).firstMatch
+        reveal(clock)
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         let detail = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         detail.name = expanded ? "Expanded station arrival clock disclosure" : accessibilityText ? "Station arrival at largest accessibility text" : "Station arrival clock disclosure"
@@ -1790,9 +1938,8 @@ final class StandClearUITests: XCTestCase {
         let regular = app.buttons["arrivalRow-ui-fixture-6-s:608:S"]
         // The short landscape control region scrolls independently of the map.
         let list = app.collectionViews.firstMatch
-        for _ in 0 ..< 3 where !regular.exists || regular.frame.maxY > list.frame.maxY {
-            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        for _ in 0 ..< 12 where !regular.exists || !list.frame.contains(regular.frame) {
+            list.swipeUp()
         }
         XCTAssertTrue(express.waitForExistence(timeout: 10))
         XCTAssertTrue(express.label.contains("6"))
@@ -4314,6 +4461,32 @@ final class StandClearUITests: XCTestCase {
             observations.append("app.snapshot: error=\(error), end=\(ProcessInfo.processInfo.systemUptime)")
             return nil
         }
+    }
+
+    @MainActor
+    private func temporalTrainFrames(in app: XCUIApplication, phase: String, observations: inout [String])
+        -> (train: CGRect, reference: CGRect)?
+    {
+        let queryStart = ProcessInfo.processInfo.systemUptime
+        let snapshot = geometrySnapshot(in: app, observations: &observations)
+        let trainLabel = "Route 1 train. Estimated position."
+        let referenceLabel = "Route 4 train. Estimated position."
+        let trains = snapshot?.descendants.filter { $0.label == trainLabel } ?? []
+        let references = snapshot?.descendants.filter { $0.label == referenceLabel } ?? []
+        let queryEnd = ProcessInfo.processInfo.systemUptime
+        observations.append("phase=\(phase), pairedSnapshotStart=\(queryStart), pairedSnapshotEnd=\(queryEnd), duration=\(queryEnd - queryStart), route1Matches=\(trains.count), route4Matches=\(references.count)")
+        guard trains.count == 1, references.count == 1,
+              let train = trains.first?.frame, let reference = references.first?.frame,
+              train.minX.isFinite, train.minY.isFinite, train.width.isFinite, train.height.isFinite,
+              train.width > 0, train.height > 0,
+              reference.minX.isFinite, reference.minY.isFinite,
+              reference.width.isFinite, reference.height.isFinite,
+              reference.width > 0, reference.height > 0
+        else {
+            observations.append("phase=\(phase), route1Frames=\(trains.map(\.frame)), route4Frames=\(references.map(\.frame))")
+            return nil
+        }
+        return (train, reference)
     }
 
     @MainActor

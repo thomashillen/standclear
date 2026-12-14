@@ -19,6 +19,8 @@ from urllib.parse import urlparse
 STAGES = ("unit", "ui-0", "ui-1")
 TARGETS = ("StandClearTests", "StandClearUITests")
 ROOT = Path(__file__).resolve().parents[2]
+FAILURE_DIAGNOSTIC_LIMIT = 24
+FAILURE_DIAGNOSTIC_WIDTH = 500
 
 
 def require(condition, message):
@@ -185,6 +187,46 @@ def command(args, log=None):
     require(result.returncode == 0, "Command exited " + str(result.returncode) + "; retained log: " + str(log))
 
 
+def failure_diagnostics(log):
+    """Return a bounded, sanitized XCTest failure summary from a retained log."""
+    path = Path(log)
+    if not path.is_file() or path.is_symlink():
+        return []
+    diagnostics = []
+    case_pattern = re.compile(r"Test Case ['\"](-\[[A-Za-z_][A-Za-z_0-9.]* [A-Za-z_][A-Za-z_0-9]*\])['\"] failed")
+    assertion_pattern = re.compile(
+        r"(?:^|/)([A-Za-z_][A-Za-z_0-9]*\.swift:\d+(?::\d+)?: error: -\[[A-Za-z_][A-Za-z_0-9.]* [A-Za-z_][A-Za-z_0-9]*\] : .+)$"
+    )
+    for raw_line in path.read_text(errors="replace").splitlines():
+        case = case_pattern.search(raw_line)
+        assertion = assertion_pattern.search(raw_line)
+        if case:
+            value = "failed test: " + case.group(1)
+        elif assertion:
+            value = "assertion: " + assertion.group(1)
+            value = re.sub(r"https?://\S+", "[redacted-url]", value)
+            value = re.sub(r"(?i)\b(?:bearer|token|password|secret)\s*[=:]\s*\S+", "[redacted-credential]", value)
+            value = re.sub(r"\b[0-9A-Fa-f]{40,}\b", "[redacted-token]", value)
+        else:
+            continue
+        value = value[:FAILURE_DIAGNOSTIC_WIDTH]
+        if value not in diagnostics:
+            diagnostics.append(value)
+        if len(diagnostics) == FAILURE_DIAGNOSTIC_LIMIT:
+            break
+    return diagnostics
+
+
+def print_failure_diagnostics(log):
+    diagnostics = failure_diagnostics(log)
+    if diagnostics:
+        print("Native XCTest failure summary (bounded and sanitized):", file=sys.stderr)
+        for value in diagnostics:
+            print("- " + value, file=sys.stderr)
+    else:
+        print("Native XCTest failure summary: no recognized XCTest assertion lines in retained log", file=sys.stderr)
+
+
 def identity(head):
     require(re.fullmatch(r"[0-9a-f]{40}", head) is not None, "Invalid head SHA")
     require(head == os.environ.get("PR_HEAD_SHA"), "PR head metadata differs from workflow head SHA")
@@ -272,7 +314,11 @@ def run_stage(args):
         require(before and any(p.endswith(".xctestrun") for p in before), "Missing compiled test products")
         write_json(output / "products-before.json", before)
         test_args = base + ["test-without-building", "-resultBundlePath", str(output / "Tests.xcresult")]
-        command(test_args + ["-only-testing:" + t for t in receipt["selected"]] + ["CODE_SIGNING_ALLOWED=NO"], output / "test.log")
+        try:
+            command(test_args + ["-only-testing:" + t for t in receipt["selected"]] + ["CODE_SIGNING_ALLOWED=NO"], output / "test.log")
+        except BaseException:
+            print_failure_diagnostics(output / "test.log")
+            raise
         receipt["xcodebuild_exit"] = 0
         tree, summary = result_exports(output / "Tests.xcresult")
         write_json(output / "tests.json", tree)
