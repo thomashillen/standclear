@@ -2250,8 +2250,9 @@ final class StandClearUITests: XCTestCase {
         add(compact)
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true, readyControl: "line-4")
+        waitForLayout(in: app, expanded: true, readyControl: "Done")
         XCTAssertTrue(app.navigationBars["Lines"].exists)
+        revealPlaceElement(line, in: list)
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
         XCTAssertTrue(line.isHittable)
         XCTAssertTrue(list.frame.intersects(line.frame))
