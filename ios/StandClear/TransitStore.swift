@@ -367,6 +367,7 @@ final class TransitStore {
             let includeExpress = ProcessInfo.processInfo.arguments.contains("--ui-test-express-arrivals")
             let includeOperational = ProcessInfo.processInfo.arguments.contains("--ui-test-operational-direction")
             let includeMuseum = ProcessInfo.processInfo.arguments.contains("--ui-test-noguchi")
+            let includeDuplicateStationNames = ProcessInfo.processInfo.arguments.contains("--ui-test-duplicate-station-names")
             let payload: [String: Any]
             switch path {
             case "gtfsData.json":
@@ -387,6 +388,23 @@ final class TransitStore {
                         ("419", "Wall St", 40.707557, -74.011862),
                     ]),
                 ]
+                if includeDuplicateStationNames {
+                    lines["1"] = line(id: "1", color: "#D82233", stops: [
+                        ("126", "50 St", 40.761728, -73.983849),
+                        ("127", "Times Sq-42 St", 40.75529, -73.987495),
+                        ("128", "34 St-Penn Station", 40.750373, -73.991057),
+                        ("230", "Wall St", 40.706_821, -74.009_1),
+                    ])
+                    lines["4"] = line(id: "4", color: "#009952", stops: [
+                        ("629", "59 St", 40.762526, -73.967967),
+                        ("631", "Grand Central-42 St", 40.751776, -73.976848),
+                        ("635", "14 St-Union Sq", 40.734673, -73.989951),
+                        ("640", "Brooklyn Bridge-City Hall", 40.713065, -74.004131),
+                        ("418", "Fulton St", 40.710368, -74.009509),
+                        ("419", "Wall St", 40.707557, -74.011862),
+                        ("420", "Bowling Green", 40.704817, -74.014065),
+                    ])
+                }
                 if includeOperational {
                     lines["E"] = line(id: "E", color: "#0039A6", stops: [
                         ("G05", "Jamaica Center-Parsons/Archer", 40.702147, -73.801109),
@@ -524,7 +542,7 @@ final class TransitStore {
                         arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
                         arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
                         arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
-                    ] + (includeExpress ? [
+                    ] + (includeDuplicateStationNames ? duplicateNameStationArrivals(at: timestamp) : []) + (includeExpress ? [
                         arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120),
                         arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240),
                     ] : []) + (includeOperational ? [
@@ -605,6 +623,13 @@ final class TransitStore {
                 return [arrival(id: "museum-n-n", route: "N", stop: platform, direction: "N", destination: "R04", eta: timestamp + 540 + offset),
                         arrival(id: "museum-w-n", route: "W", stop: platform, direction: "N", destination: "R04", eta: timestamp + 720 + offset),
                         arrival(id: "museum-w-s", route: "W", stop: platform, direction: "S", destination: "R17", eta: timestamp + 60 + offset)]
+            }
+        }
+
+        private static func duplicateNameStationArrivals(at timestamp: Double) -> [[String: Any]] {
+            (1 ... 3).flatMap { index in
+                [arrival(id: "cover-4-n-\(index)", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + Double(60 * index)),
+                 arrival(id: "cover-4-s-\(index)", route: "4", stop: "419", direction: "S", destination: "420", eta: timestamp + Double(90 * index))]
             }
         }
 

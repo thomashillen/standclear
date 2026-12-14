@@ -224,6 +224,39 @@ class AggregateTests(unittest.TestCase):
 
 
 class FailedRunEvidenceTests(unittest.TestCase):
+    def test_failed_log_diagnostics_are_bounded_sanitized_and_xctest_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "test.log"
+            lines = [
+                "unrelated TOKEN=do-not-print",
+                "Test Case '-[StandClearUITests.StandClearUITests testStationCover]' failed (1.23 seconds).",
+                "/Users/runner/work/standclear/ios/StandClearUITests/StandClearUITests.swift:123: error: -[StandClearUITests.StandClearUITests testStationCover] : XCTAssertTrue failed - https://example.invalid/private token=abc123",
+                "Test Case '-[StandClearUITests.StandClearUITests testStationCover]' failed (1.23 seconds).",
+            ]
+            for index in range(gate.FAILURE_DIAGNOSTIC_LIMIT + 3):
+                lines.append(f"Test Case '-[StandClearUITests.StandClearUITests testExtra{index}]' failed (1 second).")
+            log.write_text("\n".join(lines))
+
+            diagnostics = gate.failure_diagnostics(log)
+
+            self.assertEqual(len(diagnostics), gate.FAILURE_DIAGNOSTIC_LIMIT)
+            self.assertEqual(diagnostics[0], "failed test: -[StandClearUITests.StandClearUITests testStationCover]")
+            self.assertIn("StandClearUITests.swift:123: error:", diagnostics[1])
+            self.assertIn("[redacted-url]", diagnostics[1])
+            self.assertIn("[redacted-credential]", diagnostics[1])
+            self.assertNotIn("/Users/runner", "\n".join(diagnostics))
+            self.assertNotIn("do-not-print", "\n".join(diagnostics))
+
+    def test_missing_or_symbolic_failed_log_has_no_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(gate.failure_diagnostics(root / "missing.log"), [])
+            target = root / "target.log"
+            target.write_text("Test Case '-[StandClearUITests.StandClearUITests testExample]' failed")
+            link = root / "link.log"
+            link.symlink_to(target)
+            self.assertEqual(gate.failure_diagnostics(link), [])
+
     def exercise_failed_test(self, capture_fails=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
