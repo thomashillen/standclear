@@ -147,8 +147,37 @@ final class TripPlannerTests: XCTestCase {
         let wrongDirection = arrival("wrong-direction", route: "N", stop: "901", direction: "N", seconds: 10)
         let valid = arrival("valid", route: "N", stop: "901", direction: "S", seconds: 30)
         let later = arrival("later", route: "4", stop: "631", direction: "S", seconds: 60)
-        let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [later, wrongDirection, wrongPlatform, valid])
+        let validAlighting = arrival("valid", route: "N", stop: "R20", direction: "S", seconds: 90)
+        let laterAlighting = arrival("later", route: "4", stop: "635", direction: "S", seconds: 120)
+        let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [],
+                                arrivals: [later, wrongDirection, wrongPlatform, valid, validAlighting, laterAlighting])
         XCTAssertEqual(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: false)?.tripId, "valid")
+    }
+
+    func testBoardingPredictionRequiresSameTripAtPlannedDownstreamStop() throws {
+        let boardingStop = stop("A38S", 40.71), alightingStop = stop("A60S", 40.66)
+        let boarding = Station(id: "fulton", stop: boardingStop, stopIDs: [boardingStop.id], routes: ["A"])
+        let alighting = Station(id: "howard-beach", stop: alightingStop, stopIDs: [alightingStop.id], routes: ["A"])
+        let leg = NativeTripLeg(routeId: "A", direction: "S", boardStopId: boardingStop.id,
+                                alightStopId: alightingStop.id, boardComplexId: boarding.id,
+                                alightComplexId: alighting.id, stopCount: 6,
+                                boardingStopIDsByRoute: ["A": boardingStop.id],
+                                alightingStopIDsByRoute: ["A": alightingStop.id])
+        let lefferts = Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
+                               eta: now.timeIntervalSince1970 + 120, tripId: "lefferts", destStopId: "A65")
+        let farRockaway = Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
+                                  eta: now.timeIntervalSince1970 + 300, tripId: "far-rockaway", destStopId: "A67")
+        let farRockawayAtHoward = Arrival(routeId: "A", stopId: alightingStop.id, direction: "S",
+                                          eta: now.timeIntervalSince1970 + 900, tripId: "far-rockaway", destStopId: "A67")
+        let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [],
+                                arrivals: [lefferts, farRockaway, farRockawayAtHoward])
+
+        XCTAssertEqual(Transit.arrivals(for: boarding, snapshot: snapshot, now: now).map(\.tripId),
+                       ["lefferts", "far-rockaway"], "Station arrivals still show every train at the platform")
+        XCTAssertEqual(TripPlanner.departures(for: leg, stations: [boarding, alighting], snapshot: snapshot,
+                                              now: now, feedUnavailable: false).map(\.tripId), ["far-rockaway"])
+        XCTAssertEqual(TripPlanner.nextDeparture(for: leg, stations: [boarding, alighting], snapshot: snapshot,
+                                                 now: now, feedUnavailable: false)?.tripId, "far-rockaway")
     }
 
     func testFirstBoardingUsesWalkAndEntryButKeepsPlatformPrediction() throws {
@@ -158,7 +187,9 @@ final class TripPlannerTests: XCTestCase {
         let arrivals = [arrival("early", route: "4", stop: "631", direction: "S", seconds: 180),
                         arrival("wrong-direction", route: "4", stop: "631", direction: "N", seconds: 231),
                         arrival("boundary", route: "4", stop: "631", direction: "S", seconds: 230)]
-        let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: arrivals)
+        let alighting = [arrival("early", route: "4", stop: "419", direction: "S", seconds: 500),
+                         arrival("boundary", route: "4", stop: "419", direction: "S", seconds: 550)]
+        let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: arrivals + alighting)
         let eligible = TripPlanner.departures(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: false)
         XCTAssertEqual(eligible.map(\.tripId), ["early", "boundary"])
         let comparison = TripPlanner.EarlyDeparture(departures: eligible, walkSeconds: 210, now: now)
@@ -176,13 +207,14 @@ final class TripPlannerTests: XCTestCase {
         let leg = try XCTUnwrap(try TripPlanner.plans(lines: lines, stations: stations,
                                                       from: station("631", in: stations), to: station("419", in: stations)).first?.legs.first)
         let prediction = arrival("trip", route: "4", stop: "631", direction: "S", seconds: 120)
-        let fresh = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [prediction])
+        let alighting = arrival("trip", route: "4", stop: "419", direction: "S", seconds: 300)
+        let fresh = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [prediction, alighting])
         XCTAssertNotNil(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: fresh, now: now, feedUnavailable: false))
         XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: fresh, now: now, feedUnavailable: true))
         XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: fresh, now: now.addingTimeInterval(60), feedUnavailable: false))
         let oldVehicle = Train(id: "trip", routeId: "4", direction: "S", progress: 0, prevStopId: "631", nextStopId: "635",
                                status: "IN_TRANSIT_TO", lastReportedAt: now.timeIntervalSince1970 - 91)
-        let old = Snapshot(generatedAt: fresh.generatedAt, trains: [oldVehicle], arrivals: [prediction])
+        let old = Snapshot(generatedAt: fresh.generatedAt, trains: [oldVehicle], arrivals: [prediction, alighting])
         XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: old, now: now, feedUnavailable: false))
     }
 
@@ -198,7 +230,8 @@ final class TripPlannerTests: XCTestCase {
                     XCTAssertEqual(leg.direction, expected, route)
                     let opposite = arrival("opposite", route: route, stop: "middle", direction: expected == "N" ? "S" : "N", seconds: 30)
                     let valid = arrival("valid", route: route, stop: "middle", direction: expected, seconds: 60)
-                    let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [opposite, valid])
+                    let alighting = arrival("valid", route: route, stop: destination, direction: expected, seconds: 180)
+                    let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [opposite, valid, alighting])
                     XCTAssertEqual(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: false)?.tripId, "valid", route)
                 }
             }

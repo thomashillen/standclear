@@ -11,6 +11,7 @@ struct NativeTripLeg: Identifiable {
     let stopCount: Int
     var siblingRouteIDs: [String] = []
     var boardingStopIDsByRoute: [String: String] = [:]
+    var alightingStopIDsByRoute: [String: String] = [:]
 
     var routeIDs: [String] {
         [routeId] + siblingRouteIDs
@@ -164,8 +165,9 @@ enum TripPlanner {
         return board.shapeIdx < alight.shapeIdx ? coordinates : Array(coordinates.reversed())
     }
 
-    /// A prediction at the boarding platform, not a claim that a rider can catch
-    /// the train or that it will complete the entire static itinerary.
+    /// The first boarding-platform prediction whose trip also has a later
+    /// prediction at the planned alighting platform. This avoids presenting a
+    /// same-route branch or reroute as though it serves the static itinerary.
     static func nextDeparture(for leg: NativeTripLeg, stations: [Station], snapshot: Snapshot?, now: Date,
                               feedUnavailable: Bool) -> Arrival?
     {
@@ -175,10 +177,18 @@ enum TripPlanner {
     static func departures(for leg: NativeTripLeg, stations: [Station], snapshot: Snapshot?, now: Date,
                            feedUnavailable: Bool) -> [Arrival]
     {
-        guard !feedUnavailable, let station = stations.first(where: { $0.id == leg.boardComplexId }) else { return [] }
-        return Transit.arrivals(for: station, snapshot: snapshot, now: now).filter {
-            $0.stopId == (leg.boardingStopIDsByRoute[$0.routeId] ?? leg.boardStopId) &&
-                leg.routeIDs.contains($0.routeId) && $0.direction == leg.direction
+        guard !feedUnavailable,
+              let boardingStation = stations.first(where: { $0.id == leg.boardComplexId }),
+              let alightingStation = stations.first(where: { $0.id == leg.alightComplexId }) else { return [] }
+        let alightingArrivals = Transit.arrivals(for: alightingStation, snapshot: snapshot, now: now)
+        return Transit.arrivals(for: boardingStation, snapshot: snapshot, now: now).filter { boarding in
+            guard boarding.stopId == (leg.boardingStopIDsByRoute[boarding.routeId] ?? leg.boardStopId),
+                  leg.routeIDs.contains(boarding.routeId), boarding.direction == leg.direction else { return false }
+            let alightingStopID = leg.alightingStopIDsByRoute[boarding.routeId] ?? leg.alightStopId
+            return alightingArrivals.contains {
+                $0.tripId == boarding.tripId && $0.routeId == boarding.routeId &&
+                    $0.stopId == alightingStopID && $0.direction == boarding.direction && $0.eta > boarding.eta
+            }
         }
     }
 
@@ -219,7 +229,9 @@ enum TripPlanner {
         return NativeTripLeg(routeId: line.routeId, direction: direction,
                              boardStopId: board.stopID, alightStopId: alight.stopID,
                              boardComplexId: board.complexID, alightComplexId: alight.complexID,
-                             stopCount: abs(alight.index - board.index), boardingStopIDsByRoute: [line.routeId: board.stopID])
+                             stopCount: abs(alight.index - board.index),
+                             boardingStopIDsByRoute: [line.routeId: board.stopID],
+                             alightingStopIDsByRoute: [line.routeId: alight.stopID])
     }
 
     private static func deduplicate(_ plans: [NativeTripPlan]) -> [NativeTripPlan] {
@@ -237,6 +249,7 @@ enum TripPlanner {
                     if !result[index].legs[legIndex].routeIDs.contains(route) {
                         result[index].legs[legIndex].siblingRouteIDs.append(route)
                         result[index].legs[legIndex].boardingStopIDsByRoute[route] = plan.legs[legIndex].boardStopId
+                        result[index].legs[legIndex].alightingStopIDsByRoute[route] = plan.legs[legIndex].alightStopId
                     }
                 }
             } else {
