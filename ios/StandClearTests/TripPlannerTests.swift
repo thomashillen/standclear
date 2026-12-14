@@ -155,7 +155,7 @@ final class TripPlannerTests: XCTestCase {
     }
 
     func testBoardingPredictionRequiresSameTripAtPlannedDownstreamStop() throws {
-        let boardingStop = stop("A38S", 40.71), alightingStop = stop("A60S", 40.66)
+        let boardingStop = stop("A38S", 40.71), alightingStop = stop("H03S", 40.66)
         let boarding = Station(id: "fulton", stop: boardingStop, stopIDs: [boardingStop.id], routes: ["A"])
         let alighting = Station(id: "howard-beach", stop: alightingStop, stopIDs: [alightingStop.id], routes: ["A"])
         let leg = NativeTripLeg(routeId: "A", direction: "S", boardStopId: boardingStop.id,
@@ -166,9 +166,9 @@ final class TripPlannerTests: XCTestCase {
         let lefferts = Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
                                eta: now.timeIntervalSince1970 + 120, tripId: "lefferts", destStopId: "A65")
         let farRockaway = Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
-                                  eta: now.timeIntervalSince1970 + 300, tripId: "far-rockaway", destStopId: "A67")
+                                  eta: now.timeIntervalSince1970 + 300, tripId: "far-rockaway", destStopId: "H11")
         let farRockawayAtHoward = Arrival(routeId: "A", stopId: alightingStop.id, direction: "S",
-                                          eta: now.timeIntervalSince1970 + 900, tripId: "far-rockaway", destStopId: "A67")
+                                          eta: now.timeIntervalSince1970 + 900, tripId: "far-rockaway", destStopId: "H11")
         let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [],
                                 arrivals: [lefferts, farRockaway, farRockawayAtHoward])
 
@@ -178,6 +178,12 @@ final class TripPlannerTests: XCTestCase {
                                               now: now, feedUnavailable: false).map(\.tripId), ["far-rockaway"])
         XCTAssertEqual(TripPlanner.nextDeparture(for: leg, stations: [boarding, alighting], snapshot: snapshot,
                                                  now: now, feedUnavailable: false)?.tripId, "far-rockaway")
+
+        let unknownCoverage = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [farRockaway])
+        XCTAssertEqual(Transit.arrivals(for: boarding, snapshot: unknownCoverage, now: now).map(\.tripId), ["far-rockaway"])
+        XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: [boarding, alighting], snapshot: unknownCoverage,
+                                               now: now, feedUnavailable: false),
+                     "A fresh boarding prediction without an H03 update is unknown coverage, not confirmed service")
     }
 
     func testFirstBoardingUsesWalkAndEntryButKeepsPlatformPrediction() throws {
