@@ -48,20 +48,23 @@ struct NearbyGlancePanel: View {
                 ProgressView("Loading nearby stations…")
             } else if let error = store.error {
                 Text(error).font(.caption)
-                Button("Retry stations") { Task { await store.loadLines() } }
-                    .glanceActionTarget()
-                    .accessibilityIdentifier("glanceRetryStations")
+                Button { Task { await store.loadLines() } } label: {
+                    Text("Retry stations").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceRetryStations")
             } else if rows.isEmpty {
                 Text("No subway stations within 900 m.").font(.subheadline)
-                Button("Browse stations", action: openNearby)
-                    .glanceActionTarget()
-                    .accessibilityIdentifier("glanceBrowseStations")
+                Button(action: openNearby) {
+                    Text("Browse stations").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceBrowseStations")
             } else {
                 if store.feedError || store.snapshot?.isFresh(at: now) != true {
                     Text(store.feedLabel(at: now)).font(.caption)
-                    Button("Retry arrivals") { Task { await store.refresh() } }
-                        .glanceActionTarget()
-                        .accessibilityIdentifier("glanceRetryArrivals")
+                    Button { Task { await store.refresh() } } label: {
+                        Text("Retry arrivals").glanceActionLabel()
+                    }
+                    .accessibilityIdentifier("glanceRetryArrivals")
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 {
@@ -106,18 +109,20 @@ struct NearbyGlancePanel: View {
             } else {
                 Label("Location access is off", systemImage: "location.slash")
                     .font(.subheadline)
-                Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
-                    .glanceActionTarget()
-                    .accessibilityIdentifier("glanceOpenSettings")
+                Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                    Text("Open Settings").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceOpenSettings")
             }
         } else if let message = location.message {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location unavailable", hint: "Show location details and Retry location in Nearby arrivals")
             } else {
                 Text(message).font(.caption)
-                Button("Retry location") { location.start() }
-                    .glanceActionTarget()
-                    .accessibilityIdentifier("glanceRetryLocation")
+                Button(action: location.start) {
+                    Text("Retry location").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceRetryLocation")
             }
         } else if typeSize.isAccessibilitySize {
             VStack(spacing: 8) {
@@ -180,7 +185,7 @@ struct NearbyGlancePanel: View {
 }
 
 private extension View {
-    func glanceActionTarget() -> some View {
+    func glanceActionLabel() -> some View {
         frame(maxWidth: .infinity, minHeight: NearbyGlanceLayout.minimumActionHeight, alignment: .leading)
             .contentShape(Rectangle())
     }
