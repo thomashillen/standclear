@@ -1,12 +1,6 @@
 import CoreLocation
 import SwiftUI
 
-enum LaunchLocationPolicy {
-    static func resumesLocation(for status: CLAuthorizationStatus) -> Bool {
-        status == .authorizedWhenInUse || status == .authorizedAlways
-    }
-}
-
 struct MapShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -287,11 +281,7 @@ struct MapShell: View {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { location.stop(); store.stop(); return }
-            // Preserve automatic nearby arrivals for an existing grant, but
-            // wait for a contextual rider action before requesting permission.
-            if LaunchLocationPolicy.resumesLocation(for: location.status) {
-                location.start()
-            }
+            location.start()
             await store.run()
         }
     }

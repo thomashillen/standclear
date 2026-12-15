@@ -90,12 +90,7 @@ struct NearbyGlancePanel: View {
     }
 
     @ViewBuilder private var locationState: some View {
-        if location.status == .notDetermined {
-            Button("Use my location", systemImage: "location") { location.start() }
-                .frame(minHeight: 44)
-                .accessibilityHint("Allow location access to show nearby stations and arrivals on the map")
-                .accessibilityIdentifier("glanceRequestLocation")
-        } else if location.status == .denied || location.status == .restricted {
+        if location.status == .denied || location.status == .restricted {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location access is off", hint: "Show location help and Open Settings in Nearby arrivals")
             } else {
