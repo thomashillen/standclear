@@ -112,10 +112,11 @@ struct MapShell: View {
                                 clearRouteButton
                             }
                         }
-                        ToolbarItemGroup(placement: .bottomBar) {
+                        // MapKit's safe-area inset cannot move the navigation toolbar.
+                        ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
                             Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
                                 .accessibilityIdentifier("searchButton")
-                            Spacer()
+                            if !routePanelIsCollapsed { Spacer() }
                             Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
                                 .accessibilityIdentifier("nearbyButton")
                             moreMenu
@@ -440,12 +441,11 @@ struct MapShell: View {
             Button {
                 sheetDetent = typeSize.isAccessibilitySize ? .large : .medium
             } label: {
-                HStack(spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond")
+                        .fixedSize()
+                    Text("Steps").fixedSize()
                     Image(systemName: "arrow.triangle.turn.up.right.diamond")
-                    ViewThatFits(in: .horizontal) {
-                        Text("Directions").fixedSize(horizontal: true, vertical: false)
-                        Text("Steps").fixedSize(horizontal: true, vertical: false)
-                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight, alignment: .leading)
                 .contentShape(.rect)

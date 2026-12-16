@@ -636,6 +636,16 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 5), "Dragging down collapses instead of canceling the trip")
         XCTAssertEqual(map.value as? String, route)
         XCTAssertFalse(origin.isHittable, "Collapsed steps must not accept interaction")
+        let grabber = app.buttons["Sheet Grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        for identifier in ["searchButton", "nearbyButton", "moreButton"] {
+            let control = app.buttons[identifier]
+            XCTAssertTrue(control.waitForExistence(timeout: 5))
+            XCTAssertTrue(control.isHittable, identifier)
+            XCTAssertLessThan(control.frame.maxY, grabber.frame.minY, identifier)
+        }
+        XCTAssertFalse(restore.frame.intersects(clear.frame))
+        XCTAssertGreaterThanOrEqual(clear.frame.width, 44)
         XCTAssertGreaterThanOrEqual(restore.frame.height, 44)
         XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
         XCTAssertTrue(clear.isHittable)
@@ -662,6 +672,10 @@ final class StandClearUITests: XCTestCase {
             waitForLayout(in: app, expanded: true, readyControl: "placeOriginPicker")
             XCTAssertTrue(origin.label.contains("Wall St"))
             XCTAssertEqual(map.value as? String, route)
+            let expandedRoute = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            expandedRoute.name = "Retained route in expanded inspector"
+            expandedRoute.lifetime = .keepAlways
+            add(expandedRoute)
             XCUIDevice.shared.orientation = .portrait
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
             XCTAssertEqual(map.value as? String, route)
@@ -670,7 +684,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
             XCTAssertEqual(map.value as? String, route)
         }
-        clear.tap()
+        // Exercise the transparent part of the plain X label.
+        clear.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
         XCTAssertFalse(clear.exists)
         XCTAssertFalse((map.value as? String ?? "").contains("550 Madison Avenue"))
