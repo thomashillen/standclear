@@ -59,6 +59,16 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func locationHelpObservation(in app: XCUIApplication) -> String {
+        // Report only known fixture states, never arbitrary on-screen text.
+        let list = app.collectionViews["stationList"]
+        let stale = list.staticTexts["Your location is out of date. Try again or search for a station."].firstMatch.exists
+        let retry = list.buttons["Retry location"].firstMatch.exists
+        let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists
+        return "stale=\(stale) retry=\(retry) waiting=\(waiting) list=\(list.exists)"
+    }
+
+    @MainActor
     func testLocationGlanceFailureOpensDetailsAndRetryRestoresArrivalsAtLargestText() {
         let app = XCUIApplication()
         app.terminate()
@@ -138,7 +148,7 @@ final class StandClearUITests: XCTestCase {
         help.tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         let message = app.staticTexts["Your location is unavailable. Try again or search for a station."].firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 5), "Passive help must preserve the complete failure until the rider chooses Retry")
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Landscape \(locationHelpObservation(in: app)). Passive help must preserve the complete failure until the rider chooses Retry")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists)
         XCUIDevice.shared.orientation = .portrait
         let portrait = NSPredicate { _, _ in MainActor.assumeIsolated {
@@ -149,7 +159,7 @@ final class StandClearUITests: XCTestCase {
         waitForExpectations(timeout: 20)
         let retry = app.buttons["Retry location"]
         revealPlaceElement(retry, in: app.collectionViews["stationList"])
-        XCTAssertTrue(message.exists, "Opening and rotating help must not restart location or replace the error")
+        XCTAssertTrue(message.exists, "Portrait \(locationHelpObservation(in: app)). Opening and rotating help must not restart location or replace the error")
         XCTAssertTrue(retry.isHittable)
         captureLocationGlance(in: app, context: "Failed location preserved in Nearby before explicit Retry")
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
