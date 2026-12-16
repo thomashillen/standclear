@@ -99,7 +99,7 @@ struct MapShell: View {
             NavigationStack {
                 GeometryReader { mapGeometry in
                     map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
-                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
+                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
                         maximumGlanceHeight: mapGeometry.size.height * 0.55)
                 }
                 .navigationTitle("StandClear")
@@ -419,7 +419,11 @@ struct MapShell: View {
     }
 
     private var collapsedRouteHeight: CGFloat {
-        typeSize.isAccessibilitySize ? 180 : 96
+        CollapsedRouteLayout.height(accessibilityText: typeSize.isAccessibilitySize)
+    }
+
+    private var collapsedRouteMapClearance: CGFloat {
+        CollapsedRouteLayout.mapClearance
     }
 
     private var routeCanCollapse: Bool {
@@ -432,26 +436,33 @@ struct MapShell: View {
     }
 
     private var collapsedRouteControls: some View {
-        HStack {
+        HStack(spacing: 8) {
             Button {
                 sheetDetent = typeSize.isAccessibilitySize ? .large : .medium
             } label: {
-                ViewThatFits(in: .horizontal) {
-                    Text("Directions").fixedSize(horizontal: true, vertical: false)
-                    Text("Steps").fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                    ViewThatFits(in: .horizontal) {
+                        Text("Directions").fixedSize(horizontal: true, vertical: false)
+                        Text("Steps").fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight, alignment: .leading)
+                .contentShape(.rect)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight)
             .accessibilityLabel(activeDestination.map { "Show directions to \($0.name)" } ?? "Show directions")
             .accessibilityHint("Restore the route steps. You can also drag the panel up.")
             .accessibilityIdentifier("restoreRoutePanel")
-            clearRouteButton.labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false).frame(minWidth: 44, minHeight: 44)
+            clearRouteButton
+                .labelStyle(.iconOnly)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: CollapsedRouteLayout.minimumControlHeight,
+                       minHeight: CollapsedRouteLayout.minimumControlHeight)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .padding(.horizontal)
-        .padding(.top, 20)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("collapsedRouteControls")
     }
@@ -745,9 +756,21 @@ struct MapShell: View {
 
 /// System sheet detents keep dragging, safe areas, and motion under UIKit's
 /// control. Accessibility text gets enough space for the same two actions.
+enum CollapsedRouteLayout {
+    static let minimumControlHeight: CGFloat = 44
+    static let compactHeight: CGFloat = 72
+    static let accessibilityHeight: CGFloat = 104
+    static let mapClearance: CGFloat = 12
+
+    static func height(accessibilityText: Bool) -> CGFloat {
+        accessibilityText ? accessibilityHeight : compactHeight
+    }
+}
+
 private struct CollapsedRouteDetent: CustomPresentationDetent {
     static func height(in context: Context) -> CGFloat? {
-        min(context.maxDetentValue, context.dynamicTypeSize.isAccessibilitySize ? 180 : 96)
+        min(context.maxDetentValue,
+            CollapsedRouteLayout.height(accessibilityText: context.dynamicTypeSize.isAccessibilitySize))
     }
 }
 
