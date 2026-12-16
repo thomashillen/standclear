@@ -1105,6 +1105,46 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testFreshMapOffersLocationAcrossLayoutsAtLargestText() {
+        let app = XCUIApplication()
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.orientation = .portrait
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        app.launchArguments = ["--ui-test-fixture", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let consent = app.buttons["glanceUseLocation"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for expanded in [false, true] {
+            if expanded { XCUIDevice.shared.orientation = .landscapeLeft }
+            waitForLayout(in: app, expanded: expanded, readyControl: "glanceUseLocation")
+            XCTAssertFalse(system.alerts.firstMatch.exists)
+            XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+            XCTAssertTrue(nativeMap(in: app).exists)
+            XCTAssertTrue(app.buttons["searchButton"].isHittable)
+            XCTAssertTrue(consent.isHittable)
+            let visible = consent.frame.intersection(app.windows.firstMatch.frame)
+            XCTAssertGreaterThanOrEqual(visible.width, 44)
+            XCTAssertGreaterThanOrEqual(visible.height, 44)
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = expanded ? "Expanded location choice at largest text" : "Compact location choice at largest text"
+            capture.lifetime = .keepAlways
+            add(capture)
+        }
+        consent.tap()
+        let deny = system.alerts.buttons["Don’t Allow"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        deny.tap()
+        XCTAssertTrue(app.buttons["glanceLocationOptions"].waitForExistence(timeout: 10))
+        XCTAssertFalse(consent.exists)
+        XCTAssertTrue(app.buttons["searchButton"].isHittable)
+    }
+
+    @MainActor
     func testNearbyGlanceKeepsMapVisibleForGrantedLocation() {
         let app = XCUIApplication()
         app.terminate()
@@ -1122,6 +1162,14 @@ final class StandClearUITests: XCTestCase {
         }
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        XCTAssertTrue(consent.isHittable)
+        XCTAssertGreaterThanOrEqual(consent.frame.height, 44)
+        XCTAssertEqual(consent.label, "Use my location")
         activatePermissionPrompt(in: app)
         let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
@@ -1136,6 +1184,12 @@ final class StandClearUITests: XCTestCase {
         mapCapture.name = "Location dot and compact nearby glance"
         mapCapture.lifetime = .keepAlways
         add(mapCapture)
+        XCTAssertFalse(consent.exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         // Select a different station from the closest (Times Square) to prove
         // the compact sheet is driven by the specific glance row tapped.
         let penn = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-128:")).firstMatch
@@ -2483,8 +2537,7 @@ final class StandClearUITests: XCTestCase {
             return true
         }
         app.launch()
-        // Nearby can request permission on demand. Compact exercises an actual
-        // denial. Expanded also supports the system waiting for its first fix.
+        activatePermissionPrompt(in: app)
         let nearby = app.buttons["nearbyButton"]
         XCTAssertTrue(nearby.waitForExistence(timeout: 20))
         nearby.tap()
@@ -3689,9 +3742,7 @@ final class StandClearUITests: XCTestCase {
         }
         app.launch()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 15))
-        let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
-        title.tap()
+        activatePermissionPrompt(in: app)
         if locationGranted {
             XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].waitForExistence(timeout: 30),
                           "Location must be available before testing the one-time origin suggestion")
@@ -4695,7 +4746,13 @@ final class StandClearUITests: XCTestCase {
     private func activatePermissionPrompt(in app: XCUIApplication) {
         let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
         XCTAssertTrue(title.waitForExistence(timeout: 20))
-        title.tap()
+        // Some fixtures relaunch with an existing grant or denial.
+        let consent = app.buttons["glanceUseLocation"]
+        if consent.exists {
+            consent.tap()
+            // Trigger the interruption monitor on a noninteractive surface.
+            title.tap()
+        }
     }
 
     @MainActor
