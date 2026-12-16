@@ -1105,7 +1105,17 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    func testFreshMapOffersLocationAcrossLayoutsAtLargestText() {
+    func testFreshMapOffersLocationAcrossOrientationsAtLargestText() {
+        checkFreshMapLocationChoice(accessibilityText: true)
+    }
+
+    @MainActor
+    func testFreshMapOffersLocationInCompactAndExpandedLayouts() {
+        checkFreshMapLocationChoice(accessibilityText: false)
+    }
+
+    @MainActor
+    private func checkFreshMapLocationChoice(accessibilityText: Bool) {
         let app = XCUIApplication()
         app.terminate()
         app.resetAuthorizationStatus(for: .location)
@@ -1114,14 +1124,26 @@ final class StandClearUITests: XCTestCase {
             app.terminate()
             XCUIDevice.shared.orientation = .portrait
         }
-        app.launchArguments = ["--ui-test-fixture", "-UIPreferredContentSizeCategoryName",
-                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["--ui-test-fixture"]
+        if accessibilityText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
         app.launch()
         let consent = app.buttons["glanceUseLocation"]
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for expanded in [false, true] {
-            if expanded { XCUIDevice.shared.orientation = .landscapeLeft }
-            waitForLayout(in: app, expanded: expanded)
+        for landscape in [false, true] {
+            if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
+            if accessibilityText {
+                // MapShell keeps the compact toolbar at accessibility sizes in both orientations.
+                let oriented = NSPredicate { _, _ in MainActor.assumeIsolated {
+                    let frame = app.windows.firstMatch.frame
+                    return !frame.isEmpty && (frame.width > frame.height) == landscape && consent.isHittable
+                } }
+                expectation(for: oriented, evaluatedWith: app)
+                waitForExpectations(timeout: 20)
+            } else {
+                waitForLayout(in: app, expanded: landscape)
+            }
             XCTAssertTrue(consent.waitForExistence(timeout: 10))
             XCTAssertFalse(system.alerts.firstMatch.exists)
             XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
@@ -1132,7 +1154,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(visible.width, 44)
             XCTAssertGreaterThanOrEqual(visible.height, 44)
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            capture.name = expanded ? "Expanded location choice at largest text" : "Compact location choice at largest text"
+            let orientation = landscape ? "landscape" : "portrait"
+            capture.name = "Location choice " + orientation + (accessibilityText ? " largest text" : " default text")
             capture.lifetime = .keepAlways
             add(capture)
         }
@@ -1140,7 +1163,8 @@ final class StandClearUITests: XCTestCase {
         let deny = system.alerts.buttons["Don’t Allow"]
         XCTAssertTrue(deny.waitForExistence(timeout: 10))
         deny.tap()
-        XCTAssertTrue(app.buttons["glanceLocationOptions"].waitForExistence(timeout: 10))
+        let denied = accessibilityText ? app.buttons["glanceLocationOptions"] : app.staticTexts["Location access is off"].firstMatch
+        XCTAssertTrue(denied.waitForExistence(timeout: 10))
         XCTAssertFalse(consent.exists)
         XCTAssertTrue(app.buttons["searchButton"].isHittable)
     }
