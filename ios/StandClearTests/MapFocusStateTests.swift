@@ -8,7 +8,9 @@ final class MapFocusStateTests: XCTestCase {
 
     func testCollapsedDirectionsKeepsCompactControlsAndMapClearance() {
         XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.compactHeight,
-                                    CollapsedRouteLayout.minimumControlHeight)
+                                    CollapsedRouteLayout.minimumControlHeight + CollapsedRouteLayout.grabberPadding)
+        let observedSwipeScale: CGFloat = 37.87 / 44
+        XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.minimumControlHeight * observedSwipeScale, 44)
         XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.accessibilityHeight,
                                     CollapsedRouteLayout.minimumControlHeight * 2)
         XCTAssertLessThan(CollapsedRouteLayout.compactHeight, 96,

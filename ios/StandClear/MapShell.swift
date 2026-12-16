@@ -462,7 +462,7 @@ struct MapShell: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
-        .padding(.top, 12)
+        .padding(.top, CollapsedRouteLayout.grabberPadding)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("collapsedRouteControls")
     }
@@ -675,9 +675,10 @@ struct MapShell: View {
     }
 
     private var clearRouteButton: some View {
-        Button(action: clearRoute) {
+        let target = routePanelIsCollapsed ? CollapsedRouteLayout.minimumControlHeight : 44
+        return Button(action: clearRoute) {
             Label("Clear route", systemImage: "xmark")
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: target, minHeight: target)
                 .contentShape(.rect)
         }
         .accessibilityIdentifier("clearMapRoute")
@@ -758,7 +759,9 @@ struct MapShell: View {
 /// System sheet detents keep dragging, safe areas, and motion under UIKit's
 /// control. Accessibility text gets enough space for the same two actions.
 enum CollapsedRouteLayout {
-    static let minimumControlHeight: CGFloat = 44
+    // A 44-point label measured only 37.87 points during a sheet swipe.
+    static let minimumControlHeight: CGFloat = 52
+    static let grabberPadding: CGFloat = 12
     static let compactHeight: CGFloat = 72
     static let accessibilityHeight: CGFloat = 104
     static let mapClearance: CGFloat = 12
