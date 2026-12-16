@@ -1184,9 +1184,17 @@ final class StandClearUITests: XCTestCase {
         capture.name = "Automatic nearby arrivals with granted location"
         capture.lifetime = .keepAlways
         add(capture)
-        // Expand the native sheet before testing a disclosure. A medium sheet can
-        // expose a lazy row in AX before it has a usable activation frame.
-        app.buttons["Sheet Grabber"].doubleTap()
+        // A double tap toggles detents. Only expand a half-height sheet and
+        // confirm the intended detent before querying the lazy disclosure rows.
+        let grabber = app.buttons["Sheet Grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        let initialDetent = grabber.value as? String
+        if initialDetent == "Half screen" {
+            grabber.doubleTap()
+        }
+        let full = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Full screen"), object: grabber)
+        XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
+                       "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
         // Scope live-row queries to the list; resolving labels across the map
         // also traverses hundreds of independently updating train annotations.
         let arrivalsList = app.collectionViews["stationList"]
