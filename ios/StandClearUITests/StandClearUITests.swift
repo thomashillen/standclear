@@ -1648,7 +1648,7 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names", "-mapProvider", "Apple Maps"]
         app.launch()
-        activatePermissionPrompt(in: app)
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 20))
         app.buttons["searchButton"].tap()
         let search = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -2226,7 +2226,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-test-fixture"]
         app.launch()
-        activatePermissionPrompt(in: app)
+        XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 20))
         app.buttons["moreButton"].tap()
         app.buttons["linesButton"].tap()
         let line = app.buttons["line-4"]
@@ -2292,9 +2292,6 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = expanded ? .landscapeLeft : .portrait
             app.launchArguments = ["--ui-test-fixture", "--ui-test-express-arrivals"]
             app.launch()
-            if !expanded {
-                activatePermissionPrompt(in: app)
-            }
             waitForLayout(in: app, expanded: expanded)
             app.buttons["searchButton"].tap()
             let search = app.searchFields[unifiedSearchPrompt]
