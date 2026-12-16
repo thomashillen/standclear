@@ -1121,7 +1121,8 @@ final class StandClearUITests: XCTestCase {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for expanded in [false, true] {
             if expanded { XCUIDevice.shared.orientation = .landscapeLeft }
-            waitForLayout(in: app, expanded: expanded, readyControl: "glanceUseLocation")
+            waitForLayout(in: app, expanded: expanded)
+            XCTAssertTrue(consent.waitForExistence(timeout: 10))
             XCTAssertFalse(system.alerts.firstMatch.exists)
             XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
             XCTAssertTrue(nativeMap(in: app).exists)
