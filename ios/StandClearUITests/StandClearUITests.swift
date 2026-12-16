@@ -1142,7 +1142,7 @@ final class StandClearUITests: XCTestCase {
                 expectation(for: oriented, evaluatedWith: app)
                 waitForExpectations(timeout: 20)
             } else {
-                waitForLayout(in: app, expanded: landscape)
+                waitForLayout(in: app, expanded: landscape, readyControl: "moreButton")
             }
             XCTAssertTrue(consent.waitForExistence(timeout: 10))
             XCTAssertFalse(system.alerts.firstMatch.exists)
@@ -4766,14 +4766,20 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     private func activatePermissionPrompt(in app: XCUIApplication) {
-        let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        let search = app.buttons["searchButton"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
         // Some fixtures relaunch with an existing grant or denial.
         let consent = app.buttons["glanceUseLocation"]
         if consent.exists {
             consent.tap()
-            // Trigger the interruption monitor on a noninteractive surface.
-            title.tap()
+            // The expanded map hides the navigation title. Trigger the monitor
+            // on an inert corner of the map, away from the leading glance.
+            let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
+            if title.exists {
+                title.tap()
+            } else {
+                nativeMap(in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+            }
         }
     }
 

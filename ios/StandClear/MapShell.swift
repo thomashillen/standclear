@@ -95,6 +95,9 @@ struct MapShell: View {
         GeometryReader { geometry in
             // Window geometry, not a device identifier, selects the control region.
             let expanded = geometry.size.width >= 640 && !typeSize.isAccessibilitySize
+            // Keep the map actions available without opening Nearby behind the consent choice.
+            let mapOnly = expanded && location.status == .notDetermined && expandedPanel == .nearby
+                && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
             NavigationStack {
                 GeometryReader { mapGeometry in
@@ -106,7 +109,9 @@ struct MapShell: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
-                    if !expanded {
+                    if mapOnly {
+                        expandedToolbar
+                    } else if !expanded {
                         ToolbarItem(placement: .topBarTrailing) {
                             if selectedTrip != nil, !routePanelIsCollapsed {
                                 clearRouteButton
@@ -126,7 +131,7 @@ struct MapShell: View {
             // Keep this presenter mounted while its column closes. Removing a
             // permanently-presented inspector also removes its dismissal owner.
             .environment(\.horizontalSizeClass, horizontalSizeClass)
-            .inspector(isPresented: Binding(get: { expanded }, set: { _ in })) {
+            .inspector(isPresented: Binding(get: { expanded && !mapOnly }, set: { _ in })) {
                 panelNavigation(expandedPanel, expanded: true)
                     .interactiveDismissDisabled()
                     .environment(\.expandedTransitPanel, true)
