@@ -1165,6 +1165,7 @@ final class StandClearUITests: XCTestCase {
         deny.tap()
         let denied = accessibilityText ? app.buttons["glanceLocationOptions"] : app.staticTexts["Location access is off"].firstMatch
         XCTAssertTrue(denied.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Denial must leave the map open")
         XCTAssertFalse(consent.exists)
         XCTAssertTrue(app.buttons["searchButton"].isHittable)
     }
@@ -1195,9 +1196,17 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(consent.isHittable)
         XCTAssertGreaterThanOrEqual(consent.frame.height, 44)
         XCTAssertEqual(consent.label, "Use my location")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        waitForLayout(in: app, expanded: true)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         activatePermissionPrompt(in: app)
         let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
+        XCUIDevice.shared.orientation = .portrait
+        waitForLayout(in: app, expanded: false)
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 10))
         XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertGreaterThanOrEqual(compactArrival.frame.height, 44, "Compacting the directions must preserve the station tap target")
@@ -3525,7 +3534,9 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForLayout(in: app, expanded: true)
-        XCTAssertTrue(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Dismissed Nearby must stay closed on rotation")
+        app.buttons["nearbyButton"].tap()
+        XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         app.buttons["searchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Done"].exists, "Wide controls should occupy the right region, not a sheet")

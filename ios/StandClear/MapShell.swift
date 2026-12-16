@@ -96,7 +96,7 @@ struct MapShell: View {
             // Window geometry, not a device identifier, selects the control region.
             let expanded = geometry.size.width >= 640 && !typeSize.isAccessibilitySize
             // Keep the map actions available without opening Nearby behind the consent choice.
-            let mapOnly = expanded && location.status == .notDetermined && expandedPanel == .nearby
+            let mapOnly = expanded && expandedPanel == .nearby
                 && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
             NavigationStack {
@@ -110,7 +110,9 @@ struct MapShell: View {
                 .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
                     if mapOnly {
-                        expandedToolbar
+                        ExpandedTransitToolbar(search: { showSearch(expanded: true) },
+                                               nearby: { showNearby(expanded: true) },
+                                               menu: AnyView(moreMenu), clearRoute: expandedToolbar.clearRoute, alignTrailing: true)
                     } else if !expanded {
                         ToolbarItem(placement: .topBarTrailing) {
                             if selectedTrip != nil, !routePanelIsCollapsed {
@@ -775,12 +777,14 @@ struct ExpandedTransitToolbar: ToolbarContent {
     let nearby: () -> Void
     let menu: AnyView
     let clearRoute: AnyView?
+    var alignTrailing = false
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .bottomBar) {
+            if alignTrailing { Spacer() }
             Button("Search", systemImage: "magnifyingglass", action: search)
                 .accessibilityIdentifier("searchButton")
-            Spacer()
+            if !alignTrailing { Spacer() }
             Button("Nearby", systemImage: "location", action: nearby)
                 .accessibilityIdentifier("nearbyButton")
             menu
