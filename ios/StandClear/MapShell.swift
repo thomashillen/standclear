@@ -678,6 +678,7 @@ struct MapShell: View {
         Button(action: clearRoute) {
             Label("Clear route", systemImage: "xmark")
                 .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
         }
         .accessibilityIdentifier("clearMapRoute")
         .accessibilityHint(activeDestination == nil ? "Remove the highlighted route. Your From and To stations are kept." : "Close directions to this place and clear its route.")
