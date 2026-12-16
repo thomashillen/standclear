@@ -2552,14 +2552,8 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.resetAuthorizationStatus(for: .location)
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         let nearby = app.buttons["nearbyButton"]
         XCTAssertTrue(nearby.waitForExistence(timeout: 20))
         nearby.tap()
@@ -4328,14 +4322,8 @@ final class StandClearUITests: XCTestCase {
         if accessibilityText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         return app
     }
 
@@ -4765,6 +4753,17 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func denyFreshMapLocation(in app: XCUIApplication) {
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        consent.tap()
+        let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        deny.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Wait for denial before navigating or rotating")
+    }
+
+    @MainActor
     private func activatePermissionPrompt(in app: XCUIApplication) {
         let search = app.buttons["searchButton"]
         XCTAssertTrue(search.waitForExistence(timeout: 20))
@@ -4808,6 +4807,7 @@ final class StandClearUITests: XCTestCase {
                 return control.isHittable
             }
         }
+        print("Waiting for \(readyControl), expanded=\(expanded)")
         expectation(for: ready, evaluatedWith: app)
         waitForExpectations(timeout: 20)
     }
