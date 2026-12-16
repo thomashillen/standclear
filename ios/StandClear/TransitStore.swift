@@ -723,38 +723,65 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
         status = manager.authorizationStatus
     }
 
+    enum Action: Equatable {
+        case wait, requestConsent, requestFix
+
+        static func next(for status: CLAuthorizationStatus, riderRequested: Bool) -> Self {
+            switch status {
+            case .authorizedWhenInUse, .authorizedAlways: .requestFix
+            case .notDetermined: riderRequested ? .requestConsent : .wait
+            default: .wait
+            }
+        }
+    }
+
     func start() {
         active = true
+        refresh(riderRequested: false)
+    }
+
+    func useMyLocation() {
+        guard active else { return }
+        refresh(riderRequested: true)
+    }
+
+    private func refresh(riderRequested: Bool) {
         status = manager.authorizationStatus
-        switch status {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            message = nil
+        message = nil
+        let action = Action.next(for: status, riderRequested: riderRequested)
+        switch action {
+        case .requestFix:
             manager.requestLocation()
-        default: coordinate = nil
+        case .wait, .requestConsent:
+            invalidateFix()
+            if action == .requestConsent {
+                manager.requestWhenInUseAuthorization()
+            }
         }
+    }
+
+    private func invalidateFix() {
+        expiryTask?.cancel()
+        schedule.invalidate()
+        coordinate = nil
     }
 
     func stop() {
         active = false
         manager.stopUpdatingLocation()
-        expiryTask?.cancel()
-        schedule.invalidate()
-        coordinate = nil
+        invalidateFix()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         status = manager.authorizationStatus
-        expiryTask?.cancel()
-        schedule.invalidate()
-        coordinate = nil
+        invalidateFix()
         if active {
-            start()
+            refresh(riderRequested: false)
         }
     }
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard active else { return }
+        guard active, Action.next(for: manager.authorizationStatus, riderRequested: false) == .requestFix else { return }
         guard let location = locations.last, location.horizontalAccuracy >= 0,
               abs(location.timestamp.timeIntervalSinceNow) < LocationFixSchedule.lifetime
         else {

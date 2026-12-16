@@ -432,7 +432,7 @@ struct PlacePreview: View {
         .navigationDestination(isPresented: $editingOrigin) {
             PlaceEndpointPicker(stations: store.stations) { origin in
                 if origin == .currentLocation, location.availableCoordinate == nil {
-                    location.start()
+                    location.useMyLocation()
                 }
                 session.choose(origin)
                 editingOrigin = false
@@ -631,7 +631,13 @@ struct PlacePreview: View {
                 .accessibilityIdentifier("samePlaceRoute")
         case .noOrigin:
             if session.usesCurrentLocation, location.availableCoordinate == nil {
-                if location.status == .denied || location.status == .restricted {
+                if location.status == .notDetermined {
+                    Button("Use my location", action: location.useMyLocation)
+                    Text("Or choose a From station or address.").foregroundStyle(.secondary)
+                } else if location.status == .restricted {
+                    ContentUnavailableView("Location access is restricted", systemImage: "location.slash",
+                                           description: Text("Choose a From station or address."))
+                } else if location.status == .denied {
                     ContentUnavailableView("Location access is off", systemImage: "location.slash",
                                            description: Text("Choose a From station or address, or enable location in Settings."))
                     Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)

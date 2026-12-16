@@ -202,7 +202,12 @@ struct StationBrowser: View {
     private var locationState: some View {
         Section {
             switch location.status {
-            case .denied, .restricted:
+            case .notDetermined:
+                Button("Use my location", action: location.useMyLocation)
+            case .restricted:
+                Label("Location access is restricted", systemImage: "location.slash")
+                Text("Search for a station instead.").foregroundStyle(.secondary)
+            case .denied:
                 Label("Location access is off", systemImage: "location.slash")
                 Text("Search stations or allow location in Settings.").foregroundStyle(.secondary)
                 Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)

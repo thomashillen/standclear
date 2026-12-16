@@ -133,7 +133,8 @@ Append to #191 only for meaningful completed work, important risks, intentional 
 
 ### Location
 
-- Mobile map startup intentionally requests location access for nearby arrival badges, as Thomas approved in #251. Show accessible loading while awaiting consent or a fix; preserve denied/error states and hidden/background cleanup. Other location prompts should follow explicit rider intent.
+- Web mobile map startup intentionally requests location access for nearby arrival badges, as Thomas approved in #251. Show accessible loading while awaiting consent or a fix; preserve denied/error states and hidden/background cleanup. Other location prompts should follow explicit rider intent.
+- Native iOS opens the map with Nearby closed. When permission is undecided (including expired Allow Once), offer “Use my location” and its benefit in the quick-arrivals slot. Ask only on explicit rider action. With an existing grant, start automatically and show accessible progress, then nearby badges without a tap. Keep search available for denied or restricted access and stop location work in the background.
 - Do not continue presenting location-derived information as current after location access or a location watch becomes invalid.
 - Avoid unnecessary continuous high-accuracy location work, especially on UI that is not visible.
 
