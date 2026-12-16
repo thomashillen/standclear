@@ -73,14 +73,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             lifecycle.close()
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let pending = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Finding nearby stations…")).firstMatch
         if pending.exists {
             captureLocationGlance(in: app, context: "Finding location accessibilityXXXL portrait")
@@ -122,8 +116,16 @@ final class StandClearUITests: XCTestCase {
         }
         let help = app.buttons["glanceLocationOptions"]
         let failed = NSPredicate(format: "exists == true AND label == %@", "Location unavailable")
-        expectation(for: failed, evaluatedWith: help)
-        waitForExpectations(timeout: 30)
+        let failure = XCTNSPredicateExpectation(predicate: failed, object: help)
+        let outcome = XCTWaiter.wait(for: [failure], timeout: 30)
+        guard outcome == .completed else {
+            let fixed = app.descendants(matching: .any)["userLocationDot"].exists
+            let choice = app.buttons["glanceUseLocation"].exists
+            let denied = help.exists && help.label == "Location access is off"
+            XCTFail("Expected Location unavailable. outcome=\(outcome) fix=\(fixed) pending=\(pending.exists) consent=\(choice) denied=\(denied)")
+            captureLocationGlance(in: app, context: "Unexpected location state before Retry")
+            return
+        }
         captureLocationGlance(in: app, context: "Failed location accessibilityXXXL portrait")
         assertLocationGlanceVisible(in: app, accessibilityText: true)
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -1179,13 +1181,6 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            if allow.exists {
-                allow.tap(); return true
-            }
-            return false
-        }
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
         let consent = app.buttons["glanceUseLocation"]
@@ -1200,7 +1195,7 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForLayout(in: app, expanded: true)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
@@ -4761,6 +4756,17 @@ final class StandClearUITests: XCTestCase {
         // Regression: the blank center between station text and route badges
         // must navigate just like either visible part of the native row label.
         result.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    @MainActor
+    private func grantFreshMapLocation(in app: XCUIApplication) {
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        consent.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Consent action must yield to location discovery")
     }
 
     @MainActor
