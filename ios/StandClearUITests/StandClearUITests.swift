@@ -2922,10 +2922,15 @@ final class StandClearUITests: XCTestCase {
         guard focusSearchField(field, in: app) else { return }
         field.typeText("Wall\n")
         selectStationResult("419", query: "Wall", in: app)
+        // The two pushed pickers share a search prompt. Let the origin picker
+        // leave the hierarchy before focusing the destination's field.
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
         app.buttons["destinationPicker"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        guard focusSearchField(field, in: app) else { return }
-        field.typeText("Astoria\n")
+        XCTAssertTrue(app.navigationBars["To station"].waitForExistence(timeout: 10))
+        let destinationField = app.searchFields["Search subway stations"]
+        XCTAssertTrue(destinationField.waitForExistence(timeout: 10))
+        guard focusSearchField(destinationField, in: app) else { return }
+        destinationField.typeText("Astoria\n")
         selectStationResult("R03", query: "Astoria", in: app)
         let list = app.collectionViews["directionsList"]
         let union = app.buttons["tripPlan-4:N:419>635|N:N:R20>R03"]
