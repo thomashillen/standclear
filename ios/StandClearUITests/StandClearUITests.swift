@@ -194,9 +194,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(mapBounds.contains(frame), "Location recovery must stay inside the exposed map", file: file, line: line)
             XCTAssertTrue(element.isHittable, file: file, line: line)
         }
-        if accessibilityText {
-            XCTAssertGreaterThanOrEqual(recovery.frame.height, 44, file: file, line: line)
-        }
+        XCTAssertGreaterThanOrEqual(recovery.frame.width, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(recovery.frame.height, 44, file: file, line: line)
     }
 
     @MainActor
