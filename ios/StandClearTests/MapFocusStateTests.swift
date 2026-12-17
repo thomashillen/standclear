@@ -6,6 +6,21 @@ final class MapFocusStateTests: XCTestCase {
     private let nearby = CLLocationCoordinate2D(latitude: 40.707, longitude: -74.0118)
     private let station = CLLocationCoordinate2D(latitude: 40.7625, longitude: -73.9679)
 
+    func testCollapsedDirectionsKeepsCompactControlsAndMapClearance() {
+        XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.compactHeight,
+                                    CollapsedRouteLayout.minimumControlHeight + CollapsedRouteLayout.grabberPadding)
+        let observedSwipeScale: CGFloat = 37.87 / 44
+        XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.minimumControlHeight * observedSwipeScale, 44)
+        XCTAssertGreaterThanOrEqual(CollapsedRouteLayout.accessibilityHeight,
+                                    CollapsedRouteLayout.minimumControlHeight * 2)
+        XCTAssertLessThan(CollapsedRouteLayout.compactHeight, 96,
+                          "The collapsed route must not recreate the oversized pill")
+        XCTAssertLessThan(CollapsedRouteLayout.accessibilityHeight, 180,
+                          "Large text needs a fallback, not a near-medium sheet")
+        XCTAssertGreaterThan(CollapsedRouteLayout.mapClearance, 0,
+                             "MapKit controls need separation from the sheet edge")
+    }
+
     func testPlaceMapFramesOriginAndDestinationWithoutInventingWalkingGeometry() throws {
         let start = CLLocationCoordinate2D(latitude: 40.708, longitude: -74.013)
         let place = PlaceResult(id: "museum", name: "Museum", subtitle: "", latitude: 40.767, longitude: -73.938)

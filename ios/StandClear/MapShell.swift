@@ -99,7 +99,7 @@ struct MapShell: View {
             NavigationStack {
                 GeometryReader { mapGeometry in
                     map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
-                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
+                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
                         maximumGlanceHeight: mapGeometry.size.height * 0.55)
                 }
                 .navigationTitle("StandClear")
@@ -112,10 +112,11 @@ struct MapShell: View {
                                 clearRouteButton
                             }
                         }
-                        ToolbarItemGroup(placement: .bottomBar) {
+                        // MapKit's safe-area inset cannot move the navigation toolbar.
+                        ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
                             Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
                                 .accessibilityIdentifier("searchButton")
-                            Spacer()
+                            if !routePanelIsCollapsed { Spacer() }
                             Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
                                 .accessibilityIdentifier("nearbyButton")
                             moreMenu
@@ -419,7 +420,11 @@ struct MapShell: View {
     }
 
     private var collapsedRouteHeight: CGFloat {
-        typeSize.isAccessibilitySize ? 180 : 96
+        CollapsedRouteLayout.height(accessibilityText: typeSize.isAccessibilitySize)
+    }
+
+    private var collapsedRouteMapClearance: CGFloat {
+        CollapsedRouteLayout.mapClearance
     }
 
     private var routeCanCollapse: Bool {
@@ -432,26 +437,32 @@ struct MapShell: View {
     }
 
     private var collapsedRouteControls: some View {
-        HStack {
+        HStack(spacing: 8) {
             Button {
                 sheetDetent = typeSize.isAccessibilitySize ? .large : .medium
             } label: {
                 ViewThatFits(in: .horizontal) {
-                    Text("Directions").fixedSize(horizontal: true, vertical: false)
-                    Text("Steps").fixedSize(horizontal: true, vertical: false)
+                    Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond")
+                        .fixedSize()
+                    Text("Steps").fixedSize()
+                    Image(systemName: "arrow.triangle.turn.up.right.diamond")
                 }
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight, alignment: .leading)
+                .contentShape(.rect)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight)
             .accessibilityLabel(activeDestination.map { "Show directions to \($0.name)" } ?? "Show directions")
             .accessibilityHint("Restore the route steps. You can also drag the panel up.")
             .accessibilityIdentifier("restoreRoutePanel")
-            clearRouteButton.labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false).frame(minWidth: 44, minHeight: 44)
+            clearRouteButton
+                .labelStyle(.iconOnly)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: CollapsedRouteLayout.minimumControlHeight,
+                       minHeight: CollapsedRouteLayout.minimumControlHeight)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .padding(.horizontal)
-        .padding(.top, 20)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.top, CollapsedRouteLayout.grabberPadding)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("collapsedRouteControls")
     }
@@ -664,9 +675,11 @@ struct MapShell: View {
     }
 
     private var clearRouteButton: some View {
-        Button(action: clearRoute) {
+        let target = routePanelIsCollapsed ? CollapsedRouteLayout.minimumControlHeight : 44
+        return Button(action: clearRoute) {
             Label("Clear route", systemImage: "xmark")
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: target, minHeight: target)
+                .contentShape(.rect)
         }
         .accessibilityIdentifier("clearMapRoute")
         .accessibilityHint(activeDestination == nil ? "Remove the highlighted route. Your From and To stations are kept." : "Close directions to this place and clear its route.")
@@ -745,9 +758,23 @@ struct MapShell: View {
 
 /// System sheet detents keep dragging, safe areas, and motion under UIKit's
 /// control. Accessibility text gets enough space for the same two actions.
+enum CollapsedRouteLayout {
+    // A 44-point label measured only 37.87 points during a sheet swipe.
+    static let minimumControlHeight: CGFloat = 52
+    static let grabberPadding: CGFloat = 12
+    static let compactHeight: CGFloat = 72
+    static let accessibilityHeight: CGFloat = 104
+    static let mapClearance: CGFloat = 12
+
+    static func height(accessibilityText: Bool) -> CGFloat {
+        accessibilityText ? accessibilityHeight : compactHeight
+    }
+}
+
 private struct CollapsedRouteDetent: CustomPresentationDetent {
     static func height(in context: Context) -> CGFloat? {
-        min(context.maxDetentValue, context.dynamicTypeSize.isAccessibilitySize ? 180 : 96)
+        min(context.maxDetentValue,
+            CollapsedRouteLayout.height(accessibilityText: context.dynamicTypeSize.isAccessibilitySize))
     }
 }
 
