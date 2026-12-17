@@ -2805,22 +2805,22 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     func testMuseumTransferShowsBothServicesAndInterchangeOnMainMap() {
-        let app = XCUIApplication()
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.resetAuthorizationStatus(for: .location)
-        app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
-        app.launch()
-        activatePermissionPrompt(in: app)
-        XCUIDevice.shared.orientation = .landscapeLeft
+        checkMuseumTransfer(expanded: true, largestText: false)
+    }
+
+    @MainActor
+    func testMuseumTransferRetainsBoardingChoiceAtLargestText() {
+        checkMuseumTransfer(expanded: false, largestText: true)
+    }
+
+    @MainActor
+    private func checkMuseumTransfer(expanded: Bool, largestText: Bool) {
+        let app = launchForMoreMenu(accessibilityText: largestText, arguments: ["--ui-test-noguchi"])
         defer { XCUIDevice.shared.orientation = .portrait }
-        waitForLayout(in: app, expanded: true)
+        if expanded {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitForLayout(in: app, expanded: true)
+        }
         app.buttons["searchButton"].tap()
         let field = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -2856,6 +2856,11 @@ final class StandClearUITests: XCTestCase {
         let interchange = "Change to N/W at Lexington Av/59 St"
         expectation(for: NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@", interchange, "Wall St", "Broadway"), evaluatedWith: map)
         waitForExpectations(timeout: 10)
+        let access = list.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Walk to Wall St", "4 min")
+        ).firstMatch
+        revealPlaceElement(access, in: list)
+        XCTAssertTrue(access.exists, "The 210-second fixture walk connects 55 Wall Street to Wall St")
         let ride4 = list.descendants(matching: .any)["placeTripLeg-\(inbound)"].firstMatch
         revealPlaceElement(ride4, in: list)
         XCTAssertTrue(ride4.label.contains("Wall St") && ride4.label.contains("Lexington Av/59 St"))
@@ -2882,6 +2887,42 @@ final class StandClearUITests: XCTestCase {
         let transferPrediction = list.descendants(matching: .any)["placeDeparture-\(outbound)"].firstMatch
         revealPlaceElement(transferPrediction, in: list)
         XCTAssertEqual(transferPrediction.label, "Next N departure at the transfer platform: 17 min from now.")
+        let selectedRoute = map.value as? String
+        XCTAssertTrue(selectedRoute?.contains("Noguchi") == true)
+        if expanded {
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(app.buttons["collapseRoutePanel"].waitForExistence(timeout: 10))
+        }
+        let hide = app.buttons["collapseRoutePanel"]
+        let restore = app.buttons["restoreRoutePanel"]
+        let clear = app.buttons["clearMapRoute"]
+        hide.tap()
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        XCTAssertTrue(restore.label.contains("Noguchi"))
+        XCTAssertEqual(clear.label, "Clear route")
+        XCTAssertLessThanOrEqual(restore.frame.maxX, clear.frame.minX)
+        XCTAssertEqual(map.value as? String, selectedRoute)
+        let collapsed = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        collapsed.name = largestText ? "Noguchi collapsed at largest text" : "Noguchi collapsed after narrowing"
+        collapsed.lifetime = .keepAlways
+        add(collapsed)
+        restore.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(map.value as? String, selectedRoute)
+        revealPlaceElement(choice, in: list)
+        XCTAssertEqual(choice.value as? String, "Selected")
+        if largestText {
+            hide.tap()
+            XCTAssertTrue(restore.waitForExistence(timeout: 5))
+            clear.tap()
+            XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+            XCTAssertFalse((map.value as? String ?? "").contains("Noguchi"))
+            return
+        }
+        revealPlaceElement(origin, in: list, downward: false)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "placeOriginPicker")
+        XCTAssertEqual(map.value as? String, selectedRoute)
         app.buttons["placeBackToSearch"].tap()
         XCTAssertTrue(museum.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Noguchi")
