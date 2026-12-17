@@ -177,20 +177,40 @@ enum TripPlanner {
     static func departures(for leg: NativeTripLeg, stations: [Station], snapshot: Snapshot?, now: Date,
                            feedUnavailable: Bool) -> [Arrival]
     {
+        boardingOptions(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: feedUnavailable).departures
+    }
+
+    struct BoardingOptions {
+        let departures: [Arrival]
+        let platformOnly: Bool
+
+        func guidance(for stop: String) -> String? {
+            guard platformOnly else { return nil }
+            return "Platform arrivals reported. Check that the train stops at \(stop) before boarding."
+        }
+    }
+
+    static func boardingOptions(for leg: NativeTripLeg, stations: [Station], snapshot: Snapshot?, now: Date,
+                                feedUnavailable: Bool) -> BoardingOptions
+    {
         guard !feedUnavailable,
               let boardingStation = stations.first(where: { $0.id == leg.boardComplexId }),
-              let alightingStation = stations.first(where: { $0.id == leg.alightComplexId }) else { return [] }
+              let alightingStation = stations.first(where: { $0.id == leg.alightComplexId })
+        else { return BoardingOptions(departures: [], platformOnly: false) }
+        let platform = Transit.arrivals(for: boardingStation, snapshot: snapshot, now: now).filter {
+            $0.stopId == (leg.boardingStopIDsByRoute[$0.routeId] ?? leg.boardStopId) &&
+                leg.routeIDs.contains($0.routeId) && $0.direction == leg.direction
+        }
         let alightingArrivals = Transit.arrivals(for: alightingStation, snapshot: snapshot, now: now)
-        return Transit.arrivals(for: boardingStation, snapshot: snapshot, now: now).filter { boarding in
-            guard boarding.stopId == (leg.boardingStopIDsByRoute[boarding.routeId] ?? leg.boardStopId),
-                  leg.routeIDs.contains(boarding.routeId), boarding.direction == leg.direction,
-                  !boarding.tripId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let confirmed = platform.filter { boarding in
+            guard !boarding.tripId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             let alightingStopID = leg.alightingStopIDsByRoute[boarding.routeId] ?? leg.alightStopId
             return alightingArrivals.contains {
                 $0.tripId == boarding.tripId && $0.routeId == boarding.routeId &&
                     $0.stopId == alightingStopID && $0.direction == boarding.direction && $0.eta > boarding.eta
             }
         }
+        return BoardingOptions(departures: confirmed, platformOnly: confirmed.isEmpty && !platform.isEmpty)
     }
 
     /// Only compare a known pedestrian route. A missing later prediction is

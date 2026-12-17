@@ -214,7 +214,7 @@ private struct TripItineraryView: View {
                     TripRouteLabels(routes: leg.routeIDs)
                     Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
                     Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
-                    DeparturePredictionView(leg: leg, store: store, isTransfer: index > 0)
+                    DeparturePredictionView(leg: leg, stop: stopName(leg.alightStopId), store: store, isTransfer: index > 0)
                         .accessibilityIdentifier("legPrediction-\(leg.id)")
                 }
                 .listRowBackground(expandedPanel ? Color.clear : nil)
@@ -265,6 +265,7 @@ struct TripTransferStep: View {
 
 private struct DeparturePredictionView: View {
     let leg: NativeTripLeg
+    let stop: String
     let store: TransitStore
     let isTransfer: Bool
 
@@ -273,10 +274,9 @@ private struct DeparturePredictionView: View {
             let now = Date.now
             VStack(alignment: .leading) {
                 Text(isTransfer ? "Next departure at the transfer platform" : "Next boarding prediction").font(.subheadline)
-                if let arrival = TripPlanner.nextDeparture(for: leg, stations: store.stations,
-                                                           snapshot: store.snapshot, now: now,
-                                                           feedUnavailable: store.feedError)
-                {
+                let options = TripPlanner.boardingOptions(for: leg, stations: store.stations, snapshot: store.snapshot,
+                                                          now: now, feedUnavailable: store.feedError)
+                if let arrival = options.departures.first {
                     Text("\(TransitRouteIdentity(arrival.routeId).spokenName) · \(arrival.countdown(at: now) ?? "Prediction elapsed")")
                         .font(.headline).monospacedDigit()
                     if let destination = arrival.destinationName(in: store.lines) {
@@ -290,7 +290,7 @@ private struct DeparturePredictionView: View {
                 } else {
                     Text(store.feedError || store.snapshot?.isFresh(at: now) != true
                         ? "Current predictions unavailable."
-                        : "No upcoming boarding prediction. This does not mean there is no service.")
+                        : options.guidance(for: stop) ?? "No upcoming boarding prediction. This does not mean there is no service.")
                         .foregroundStyle(.secondary)
                     Button("Retry arrivals") { Task { await store.refresh() } }
                 }

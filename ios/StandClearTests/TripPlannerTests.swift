@@ -185,6 +185,17 @@ final class TripPlannerTests: XCTestCase {
                                                now: now, feedUnavailable: false),
                      "A fresh boarding prediction without an H03 update is unknown coverage, not confirmed service")
 
+        func guidance(_ feed: Snapshot, unavailable: Bool = false) -> String? {
+            TripPlanner.boardingOptions(for: leg, stations: [boarding, alighting], snapshot: feed,
+                                        now: now, feedUnavailable: unavailable).guidance(for: "Howard Beach")
+        }
+        XCTAssertEqual(guidance(unknownCoverage),
+                       "Platform arrivals reported. Check that the train stops at Howard Beach before boarding.")
+        XCTAssertNil(guidance(snapshot))
+        XCTAssertNil(guidance(unknownCoverage, unavailable: true))
+        XCTAssertNil(guidance(Snapshot(generatedAt: snapshot.generatedAt - 120_000, trains: [], arrivals: [farRockaway])))
+        XCTAssertNil(guidance(Snapshot(generatedAt: snapshot.generatedAt, trains: [], arrivals: [])))
+
         for missingID in ["", "  "] {
             let anonymous = Snapshot(generatedAt: snapshot.generatedAt, trains: [], arrivals: [
                 Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
