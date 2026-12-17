@@ -1751,7 +1751,14 @@ final class StandClearUITests: XCTestCase {
                 )))
         }
         func isVisible(_ element: XCUIElement) -> Bool {
-            element.exists && element.frame.height > 0 && gestureFrame.intersects(element.frame) && element.isHittable
+            guard element.exists else { return false }
+            // During a lazy List update the row may straddle the pane edge.
+            // Check a single frame before asking XCTest for an activation point.
+            let frame = element.frame
+            guard !frame.isEmpty, !frame.isInfinite, gestureFrame.intersects(frame) else { return false }
+            if element.identifier == "stationAlertsSummary",
+               !gestureFrame.contains(CGPoint(x: frame.midX, y: frame.midY)) { return false }
+            return element.isHittable
         }
         func attachStationState(_ name: String) {
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
