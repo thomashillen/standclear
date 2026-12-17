@@ -4852,7 +4852,11 @@ final class StandClearUITests: XCTestCase {
         let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
         XCTAssertTrue(deny.waitForExistence(timeout: 10))
         deny.tap()
-        XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Wait for denial before navigating or rotating")
+        guard consent.waitForNonExistence(timeout: 10) else {
+            XCTFail("Wait for denial before navigating or rotating")
+            captureLocationGlance(in: app, context: "Consent still visible after denial, system denial button present = \(deny.exists)")
+            return
+        }
     }
 
     @MainActor
