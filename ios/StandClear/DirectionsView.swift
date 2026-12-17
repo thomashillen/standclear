@@ -157,6 +157,15 @@ struct DirectionStationSummary: Equatable {
     let name: String
     let routes: [String]
 
+    var routeNames: [String] {
+        routes.map { TransitRouteIdentity($0).spokenName }
+    }
+
+    var accessibilityText: String {
+        guard !routes.isEmpty else { return name }
+        return "\(name), Routes: \(routeNames.joined(separator: ", "))"
+    }
+
     init(station: Station) {
         name = station.stop.name
         routes = station.routes
@@ -180,11 +189,15 @@ private struct DirectionStationValue: View {
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(summary.name)
-                    Text("Routes: \(summary.routes.map(RouteBadge.displayID).joined(separator: " · "))")
-                        .font(.subheadline)
+                    if !summary.routes.isEmpty {
+                        Text("Routes: \(summary.routeNames.joined(separator: " · "))")
+                            .font(.subheadline)
+                    }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(summary.accessibilityText))
         } else {
             Text("Choose station")
         }

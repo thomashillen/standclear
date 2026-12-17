@@ -18,6 +18,18 @@ final class DirectionsSelectionTests: XCTestCase {
         XCTAssertNotEqual(downtownSummary, crosstownSummary)
     }
 
+    func testStationSummaryNamesShuttlesAndExpressServiceAcrossLayouts() {
+        let stop = Stop(id: "test", name: "Station", lat: 40.7, lng: -74, shapeIdx: 0)
+        func summary(_ routes: [String]) -> DirectionStationSummary {
+            DirectionStationSummary(station: Station(id: stop.id, stop: stop, stopIDs: [stop.id], routes: routes))
+        }
+
+        XCTAssertEqual(summary(["GS", "7X"]).accessibilityText, "Station, Routes: 42 Street Shuttle, 7 Express")
+        XCTAssertEqual(summary(["FS"]).routeNames, ["Franklin Avenue Shuttle"])
+        XCTAssertEqual(summary(["H"]).routeNames, ["Rockaway Park Shuttle"])
+        XCTAssertEqual(summary([]).accessibilityText, "Station")
+    }
+
     func testSwapPreservesBothManualChoices() {
         var selection = DirectionsSelection(originID: "419", destinationID: "629")
         selection.swap()
