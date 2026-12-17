@@ -691,6 +691,10 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.press(.home)
             app.activate()
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
+            // The restore control returns before foreground routing finishes.
+            guard let expectedRoute = route else { return XCTFail("Missing original route") }
+            expectation(for: NSPredicate(format: "value == %@", expectedRoute), evaluatedWith: map)
+            waitForExpectations(timeout: 10)
             XCTAssertEqual(map.value as? String, route)
         }
         // Exercise the transparent part of the plain X label.
@@ -1348,7 +1352,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(express.label.contains("Pelham Bay Park"))
         express.tap()
         let description = list.staticTexts["Allow extra travel time for express service."]
+        // The expanded description can be below the last visible list row.
+        revealPlaceElement(description, in: list)
         XCTAssertTrue(description.waitForExistence(timeout: 5))
+        revealPlaceElement(express, in: list, downward: false)
         express.tap()
         revealPlaceElement(retry, in: list, downward: false)
         retry.tap()
