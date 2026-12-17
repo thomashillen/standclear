@@ -1192,7 +1192,9 @@ final class StandClearUITests: XCTestCase {
         if initialDetent == "Half screen" {
             grabber.doubleTap()
         }
-        let full = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Full screen"), object: grabber)
+        // Nearby has only medium and large. Hosted UIKit announces large as Expanded.
+        let largeDetent = NSPredicate(format: "value == %@ OR value == %@", "Expanded", "Full screen")
+        let full = XCTNSPredicateExpectation(predicate: largeDetent, object: grabber)
         XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
                        "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
         // Scope live-row queries to the list; resolving labels across the map
