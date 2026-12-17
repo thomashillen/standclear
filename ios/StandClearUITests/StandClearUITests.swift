@@ -4767,11 +4767,14 @@ final class StandClearUITests: XCTestCase {
                 }
             }
         }
-        expectation(for: ready, evaluatedWith: result)
-        let failuresBefore = testRun?.failureCount ?? 0
-        waitForExpectations(timeout: 10)
+        let readiness = XCTNSPredicateExpectation(predicate: ready, object: result)
+        let verdict = XCTWaiter.wait(for: [readiness], timeout: 10)
         recordGeometryObservations(observations, context: "Station result \(stationID) query \(query)")
-        if (testRun?.failureCount ?? 0) > failuresBefore {
+        if verdict != .completed {
+            // Include evidence in the Actions assertion summary even when the
+            // full simulator artifact is unavailable.
+            let sample = observations.last ?? "No sample completed"
+            XCTFail("Station \(stationID) readiness \(verdict), samples=\(observations.count), last=\(sample)")
             recordGeometryFailure(in: app, context: "Station search readiness")
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = "Station search after failed readiness verdict"
