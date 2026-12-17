@@ -59,6 +59,16 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func locationHelpObservation(in app: XCUIApplication) -> String {
+        // Report only known fixture states, never arbitrary on-screen text.
+        let list = app.collectionViews["stationList"]
+        let stale = list.staticTexts["Your location is out of date. Try again or search for a station."].firstMatch.exists
+        let retry = list.buttons["Retry location"].firstMatch.exists
+        let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists
+        return "stale=\(stale) retry=\(retry) waiting=\(waiting) list=\(list.exists)"
+    }
+
+    @MainActor
     func testLocationGlanceFailureOpensDetailsAndRetryRestoresArrivalsAtLargestText() {
         let app = XCUIApplication()
         app.terminate()
@@ -138,7 +148,7 @@ final class StandClearUITests: XCTestCase {
         help.tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         let message = app.staticTexts["Your location is unavailable. Try again or search for a station."].firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 5), "Passive help must preserve the complete failure until the rider chooses Retry")
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Landscape \(locationHelpObservation(in: app)). Passive help must preserve the complete failure until the rider chooses Retry")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists)
         XCUIDevice.shared.orientation = .portrait
         let portrait = NSPredicate { _, _ in MainActor.assumeIsolated {
@@ -149,7 +159,7 @@ final class StandClearUITests: XCTestCase {
         waitForExpectations(timeout: 20)
         let retry = app.buttons["Retry location"]
         revealPlaceElement(retry, in: app.collectionViews["stationList"])
-        XCTAssertTrue(message.exists, "Opening and rotating help must not restart location or replace the error")
+        XCTAssertTrue(message.exists, "Portrait \(locationHelpObservation(in: app)). Opening and rotating help must not restart location or replace the error")
         XCTAssertTrue(retry.isHittable)
         captureLocationGlance(in: app, context: "Failed location preserved in Nearby before explicit Retry")
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
@@ -636,6 +646,16 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 5), "Dragging down collapses instead of canceling the trip")
         XCTAssertEqual(map.value as? String, route)
         XCTAssertFalse(origin.isHittable, "Collapsed steps must not accept interaction")
+        let grabber = app.buttons["Sheet Grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        for identifier in ["searchButton", "nearbyButton", "moreButton"] {
+            let control = app.buttons[identifier]
+            XCTAssertTrue(control.waitForExistence(timeout: 5))
+            XCTAssertTrue(control.isHittable, identifier)
+            XCTAssertLessThan(control.frame.maxY, grabber.frame.minY, identifier)
+        }
+        XCTAssertFalse(restore.frame.intersects(clear.frame))
+        XCTAssertGreaterThanOrEqual(clear.frame.width, 44)
         XCTAssertGreaterThanOrEqual(restore.frame.height, 44)
         XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
         XCTAssertTrue(clear.isHittable)
@@ -662,6 +682,10 @@ final class StandClearUITests: XCTestCase {
             waitForLayout(in: app, expanded: true, readyControl: "placeOriginPicker")
             XCTAssertTrue(origin.label.contains("Wall St"))
             XCTAssertEqual(map.value as? String, route)
+            let expandedRoute = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            expandedRoute.name = "Retained route in expanded inspector"
+            expandedRoute.lifetime = .keepAlways
+            add(expandedRoute)
             XCUIDevice.shared.orientation = .portrait
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
             XCTAssertEqual(map.value as? String, route)
@@ -670,7 +694,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
             XCTAssertEqual(map.value as? String, route)
         }
-        clear.tap()
+        // Exercise the transparent part of the plain X label.
+        clear.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
         XCTAssertFalse(clear.exists)
         XCTAssertFalse((map.value as? String ?? "").contains("550 Madison Avenue"))
@@ -1159,9 +1184,19 @@ final class StandClearUITests: XCTestCase {
         capture.name = "Automatic nearby arrivals with granted location"
         capture.lifetime = .keepAlways
         add(capture)
-        // Expand the native sheet before testing a disclosure. A medium sheet can
-        // expose a lazy row in AX before it has a usable activation frame.
-        app.buttons["Sheet Grabber"].doubleTap()
+        // A double tap toggles detents. Only expand a half-height sheet and
+        // confirm the intended detent before querying the lazy disclosure rows.
+        let grabber = app.buttons["Sheet Grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        let initialDetent = grabber.value as? String
+        if initialDetent == "Half screen" {
+            grabber.doubleTap()
+        }
+        // Nearby has only medium and large. Hosted UIKit announces large as Expanded.
+        let largeDetent = NSPredicate(format: "value == %@ OR value == %@", "Expanded", "Full screen")
+        let full = XCTNSPredicateExpectation(predicate: largeDetent, object: grabber)
+        XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
+                       "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
         // Scope live-row queries to the list; resolving labels across the map
         // also traverses hundreds of independently updating train annotations.
         let arrivalsList = app.collectionViews["stationList"]
@@ -1283,6 +1318,7 @@ final class StandClearUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(delayedReport.waitForExistence(timeout: 10))
         let initialDelayedReport = delayedReport.exists ? delayedReport.label : "<missing>"
+        XCTAssertTrue(initialDelayedReport.contains("New York time"), "VoiceOver must identify the report time zone")
         let delayedInitialCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         delayedInitialCapture.name = "Unconfirmed advisory report before automatic refresh"
         delayedInitialCapture.lifetime = .keepAlways
@@ -1298,6 +1334,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [delayedHold], timeout: 75), .completed)
         XCTAssertTrue(delayedReport.exists, "Automatic refresh must retain an unconfirmed report until explicit Retry")
         let polledDelayedReport = delayedReport.exists ? delayedReport.label : "<missing>"
+        XCTAssertTrue(polledDelayedReport.contains("New York time"), "VoiceOver must identify the report time zone")
         XCTAssertNotEqual(initialDelayedReport, polledDelayedReport, "A new automatic report must advance the displayed last-report date")
         XCTAssertTrue(retry.exists, "Automatic refresh must not consume the fixture's explicit Retry failure")
         XCTAssertFalse(list.staticTexts["Service alerts unavailable"].exists)
@@ -1380,6 +1417,37 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func waitForExpandedAlertToolbar(in app: XCUIApplication) {
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        var observation = "no sample"
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            // Sample both frames in the same presentation during rotation.
+            let start = ProcessInfo.processInfo.systemUptime
+            guard let root = try? app.snapshot() else {
+                observation = "snapshot unavailable"
+                return false
+            }
+            let elements = self.snapshotElements(root)
+            let controls = elements.filter { $0.elementType == .button && $0.identifier == "searchButton" }
+            observation = "search count=\(controls.count), snapshot seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            guard controls.count == 1, let control = controls.first,
+                  let window = elements.first(where: { $0.elementType == .window }) else { return false }
+            let bounds = window.frame
+            let frame = control.frame
+            observation += ", window=\(bounds), search=\(frame)"
+            guard !bounds.isNull, !bounds.isInfinite, !frame.isNull, !frame.isInfinite,
+                  bounds.width > bounds.height, bounds.height > 0,
+                  frame.width > 0, frame.height > 0, bounds.contains(frame),
+                  frame.midX > bounds.midX, ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let hittable = app.buttons["searchButton"].isHittable
+            observation += ", hittable=\(hittable), total seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            return hittable && ProcessInfo.processInfo.systemUptime <= deadline
+        } }
+        XCTAssertTrue(waitForMapObservation(ready, in: app, deadline: deadline),
+                      "Expanded alert toolbar failed to settle: \(observation)")
+    }
+
+    @MainActor
     func testAdvisoryWindowRequiresCurrentReportAcrossLayouts() {
         let app = launchForMoreMenu(arguments: ["--ui-test-alert-recovery"])
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -1420,7 +1488,7 @@ final class StandClearUITests: XCTestCase {
         add(compact)
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true)
+        waitForExpandedAlertToolbar(in: app)
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         revealPlaceElement(window, in: list)
         XCTAssertTrue(window.label.contains("New York"))
@@ -1748,7 +1816,9 @@ final class StandClearUITests: XCTestCase {
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(list.staticTexts["Alert status unconfirmed"].exists)
-        XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
+        let report = list.staticTexts["stationAlertLastReport"]
+        XCTAssertTrue(report.exists)
+        XCTAssertTrue(report.label.contains("New York time"), "Station report times must identify their zone at every layout and text size")
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
         let cover = list.otherElements.matching(identifier: "stationArrivalCover").firstMatch
@@ -1782,8 +1852,10 @@ final class StandClearUITests: XCTestCase {
 
         reveal(summary)
         summary.tap()
-        let advisory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
-        XCTAssertTrue(advisory.waitForExistence(timeout: 5))
+        // Restrict the lookup to the station disclosure, excluding live map annotations.
+        let advisory = list.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
+        XCTAssertTrue(advisory.waitForExistence(timeout: 5),
+                      "Advisory missing after tap. Summary: \(elementState(summary)), list: \(elementState(list))")
         summary.tap()
         reveal(arrival)
         XCTAssertTrue(arrival.label.contains("Northbound"), "Direction remains available to VoiceOver even when its section supplies the visual label")
@@ -2029,11 +2101,15 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         search.tap()
         let recent = app.buttons["recentStation-419"]
-        revealPlaceElement(recent, in: list)
+        revealPlaceElement(recent, in: list, navigationBar: app.navigationBars["Search"])
         let emptyQuery = field.value as? String
         XCTAssertTrue(recent.label.contains("Favorite"))
         recent.press(forDuration: 1)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        guard toggle.waitForExistence(timeout: 5) else {
+            recordPlaceSelectionFailure(context: "Expanded recent station context menu missing", target: recent)
+            XCTFail("Favorite action absent after long press. Row=\(recent.frame) Search=\(app.navigationBars["Search"].frame)")
+            return
+        }
         XCTAssertEqual(toggle.label, "Remove from favorites")
         toggle.tap()
         XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
@@ -2888,10 +2964,15 @@ final class StandClearUITests: XCTestCase {
         guard focusSearchField(field, in: app) else { return }
         field.typeText("Wall\n")
         selectStationResult("419", query: "Wall", in: app)
+        // The two pushed pickers share a search prompt. Let the origin picker
+        // leave the hierarchy before focusing the destination's field.
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
         app.buttons["destinationPicker"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        guard focusSearchField(field, in: app) else { return }
-        field.typeText("Astoria\n")
+        XCTAssertTrue(app.navigationBars["To station"].waitForExistence(timeout: 10))
+        let destinationField = app.searchFields["Search subway stations"]
+        XCTAssertTrue(destinationField.waitForExistence(timeout: 10))
+        guard focusSearchField(destinationField, in: app) else { return }
+        destinationField.typeText("Astoria\n")
         selectStationResult("R03", query: "Astoria", in: app)
         let list = app.collectionViews["directionsList"]
         let union = app.buttons["tripPlan-4:N:419>635|N:N:R20>R03"]
@@ -3349,14 +3430,15 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
+                                    navigationBar: XCUIElement? = nil,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
         // Trip details has a pinned navigation bar too. A row underneath it
         // needs a drag toward the top, even if it is inside the list frame.
         let tripDetails = app.navigationBars["Trip details"]
-        let nav = tripDetails.exists ? tripDetails
-            : app.navigationBars["From"].exists ? app.navigationBars["From"] : app.navigationBars["Route preview"]
+        let nav = navigationBar ?? (tripDetails.exists ? tripDetails
+            : app.navigationBars["From"].exists ? app.navigationBars["From"] : app.navigationBars["Route preview"])
         var towardBottom = downward
         for _ in 0 ..< 18 {
             let bounds = list.frame
@@ -3735,9 +3817,19 @@ final class StandClearUITests: XCTestCase {
             waitForLayout(in: app, expanded: true)
         }
         defer { XCUIDevice.shared.orientation = .portrait }
-        app.buttons["searchButton"].tap()
+        let searchButton = app.buttons["searchButton"]
+        searchButton.tap()
         let search = app.searchFields[unifiedSearchPrompt]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        guard search.waitForExistence(timeout: 5) else {
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = "Station search missing after toolbar tap"
+            capture.lifetime = .keepAlways
+            add(capture)
+            let inspector = app.navigationBars["Search"].exists
+            let nearby = app.navigationBars["Nearby arrivals"].exists
+            XCTFail("Missing station search field after tap. expanded=\(expanded) search=\(inspector) nearby=\(nearby) fields=\(app.searchFields.count)")
+            return
+        }
         guard focusSearchField(search, in: app) else { return }
         search.typeText("Wall\n")
         if !expanded, !locationGranted {

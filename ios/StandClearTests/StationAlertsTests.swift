@@ -349,6 +349,31 @@ final class StationAlertsTests: XCTestCase {
         XCTAssertNil(alert.reportedWindow(at: now.addingTimeInterval(301), evidence: load.evidence(at: now.addingTimeInterval(301))))
     }
 
+    func testLastReportUsesNewYorkMidnightForCompactDate() throws {
+        let parser = ISO8601DateFormatter()
+        let report = try XCTUnwrap(parser.date(from: "2026-07-02T03:50:00Z"))
+        let midnight = try XCTUnwrap(parser.date(from: "2026-07-02T04:00:00Z"))
+        let locale = Locale(identifier: "en_US")
+        let full = AlertReportTime.text(report, locale: locale)
+        XCTAssertTrue(full.contains("Jul 1"))
+        XCTAssertTrue(full.contains("11:50"))
+        XCTAssertEqual(AlertReportTime.text(report, compactRelativeTo: midnight, locale: locale), full)
+        let compact = AlertReportTime.text(report, compactRelativeTo: midnight.addingTimeInterval(-1), locale: locale)
+        XCTAssertFalse(compact.contains("Jul"))
+        XCTAssertTrue(compact.contains("11:50"))
+        XCTAssertTrue(AlertReportTime.text(report, locale: Locale(identifier: "fr_FR")).contains("23:50"))
+    }
+
+    func testLastReportDistinguishesRepeatedHourInTextAndVoiceOver() throws {
+        let first = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-01T05:30:00Z"))
+        let second = first.addingTimeInterval(3600)
+        let locale = Locale(identifier: "en_US")
+        XCTAssertNotEqual(AlertReportTime.text(first, compactRelativeTo: second, locale: locale),
+                          AlertReportTime.text(second, compactRelativeTo: second, locale: locale))
+        XCTAssertNotEqual(AlertReportTime.spoken(first, locale: locale), AlertReportTime.spoken(second, locale: locale))
+        XCTAssertTrue(AlertReportTime.spoken(second, locale: locale).contains("New York time"))
+    }
+
     func testReportedWindowFormattingUsesNewYorkAcrossDSTAndRespectsLocale() throws {
         let parser = ISO8601DateFormatter()
         let before = try XCTUnwrap(parser.date(from: "2026-11-01T05:30:00Z"))
