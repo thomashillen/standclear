@@ -103,6 +103,29 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 1)
     }
 
+    func testGlanceOffersRetryOnlyWhenAnUnhealthyFeedCanStartAnotherRequest() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+
+        try await waitUntil { fixture.requestCount == 1 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        fixture.respond(generatedAt: generatedAt + 86_400_000)
+        try await waitUntil { store.feedError }
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let retry = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
+        fixture.respond(generatedAt: generatedAt)
+        await retry.value
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        XCTAssertTrue(store.canRetryArrivals(at: Date.now.addingTimeInterval(3600)))
+    }
+
     func testFutureSnapshotCannotBlockRecoveryToValidFeed() async throws {
         let fixture = ResponseFixture()
         let (store, session) = makeStore(fixture)

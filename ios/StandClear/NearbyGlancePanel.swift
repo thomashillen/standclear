@@ -61,10 +61,17 @@ struct NearbyGlancePanel: View {
             } else {
                 if store.feedError || store.snapshot?.isFresh(at: now) != true {
                     Text(store.feedLabel(at: now)).font(.caption)
-                    Button { Task { await store.refresh() } } label: {
-                        Text("Retry arrivals").glanceActionLabel()
+                    if store.canRetryArrivals(at: now) {
+                        Button { Task { await store.refresh() } } label: {
+                            Text("Retry arrivals").glanceActionLabel()
+                        }
+                        .accessibilityIdentifier("glanceRetryArrivals")
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Updating arrivals")
+                            .frame(minHeight: NearbyGlanceLayout.minimumActionHeight)
                     }
-                    .accessibilityIdentifier("glanceRetryArrivals")
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 {

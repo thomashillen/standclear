@@ -178,6 +178,10 @@ final class TransitStore {
         }
     }
 
+    func canRetryArrivals(at now: Date) -> Bool {
+        refreshTask == nil && (feedError || snapshot?.isFresh(at: now) == false)
+    }
+
     func feedLabel(at now: Date) -> String {
         if feedError {
             return "Live arrivals unavailable"
