@@ -1743,6 +1743,9 @@ final class StandClearUITests: XCTestCase {
             ? CGRect(x: windowFrame.midX, y: windowFrame.minY, width: windowFrame.width / 2, height: windowFrame.height)
             : windowFrame
         let appOrigin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        // XCTest may report a hittable sliver while the tap center is under the pinned bar.
+        let stationBar = app.navigationBars["Wall St"]
+        let advisoryTop = stationBar.exists ? max(gestureFrame.minY, stationBar.frame.maxY) : gestureFrame.minY
         func dragList(from start: CGFloat, to end: CGFloat) {
             appOrigin.withOffset(CGVector(dx: gestureFrame.midX, dy: gestureFrame.minY + gestureFrame.height * start))
                 .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
@@ -1757,7 +1760,7 @@ final class StandClearUITests: XCTestCase {
             let frame = element.frame
             guard !frame.isEmpty, !frame.isInfinite, gestureFrame.intersects(frame) else { return false }
             if element.identifier == "stationAlertsSummary",
-               !gestureFrame.contains(CGPoint(x: frame.midX, y: frame.midY)) { return false }
+               frame.midY <= advisoryTop || !gestureFrame.contains(CGPoint(x: frame.midX, y: frame.midY)) { return false }
             return element.isHittable
         }
         func attachStationState(_ name: String) {
@@ -1775,7 +1778,7 @@ final class StandClearUITests: XCTestCase {
             return "exists=true, identifier=\(element.identifier), hittable=\(element.isHittable), frame=\(element.frame)"
         }
         func scrollToward(_ element: XCUIElement) {
-            if element.exists, element.frame.midY < gestureFrame.minY {
+            if element.exists, element.frame.midY <= (element.identifier == "stationAlertsSummary" ? advisoryTop : gestureFrame.minY) {
                 if element.frame.maxY > gestureFrame.minY {
                     // A partially clipped row can have its center outside the
                     // hittable pane. Move it down by a small, bounded amount;
@@ -1808,7 +1811,7 @@ final class StandClearUITests: XCTestCase {
                 if isVisible(element) {
                     return
                 }
-                if element.exists, element.frame.midY < gestureFrame.minY {
+                if element.exists, element.frame.midY <= (element.identifier == "stationAlertsSummary" ? advisoryTop : gestureFrame.minY) {
                     dragList(from: 0.35, to: 0.55)
                 } else {
                     dragList(from: 0.65, to: 0.45)
@@ -2911,7 +2914,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(map.value as? String, selectedRoute)
         // The retained list can reopen below the choices at the transfer.
         // Start from the origin so a lazy, offscreen choice has a known direction.
-        revealPlaceElement(origin, in: list, downward: false)
+        revealPlaceElement(origin, in: list, downward: false, returningToOrigin: largestText)
         XCTAssertTrue(origin.label.contains("55 Wall Street"))
         revealPlaceElement(choice, in: list)
         XCTAssertEqual(choice.value as? String, "Selected")
@@ -3448,7 +3451,7 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
-                                    navigationBar: XCUIElement? = nil,
+                                    returningToOrigin: Bool = false, navigationBar: XCUIElement? = nil,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
@@ -3498,10 +3501,13 @@ final class StandClearUITests: XCTestCase {
                 XCTFail("No list content is exposed between native controls", file: file, line: line)
                 return
             }
-            let startY = top + exposedHeight * (towardBottom ? 0.78 : 0.48)
+            // At largest text, alternate routes can each occupy nearly a screen.
+            // Only take longer strides toward the first row, which cannot scroll past the top.
+            let longDrag = returningToOrigin && !towardBottom
+            let startY = top + exposedHeight * (longDrag ? 0.25 : (towardBottom ? 0.78 : 0.48))
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
                 .withOffset(CGVector(dx: 0, dy: startY - bounds.minY))
-            let distance = min(exposedHeight * 0.3, 150)
+            let distance = longDrag ? exposedHeight * 0.55 : min(exposedHeight * 0.3, 150)
             start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: towardBottom ? -distance : distance)),
                         withVelocity: .slow, thenHoldForDuration: 0.3)
         }
