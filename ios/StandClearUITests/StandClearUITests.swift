@@ -4238,9 +4238,24 @@ final class StandClearUITests: XCTestCase {
     func testExpandedMoreMenuActionsSurviveLayoutChanges() {
         let app = launchForMoreMenu()
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true)
         for cycle in 0 ..< 2 {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitForLayout(in: app, expanded: true)
+            // Inspect all three actions together before resolving a single More.
+            // A stale compact toolbar can otherwise make XCTest abort on isEnabled.
+            guard let root = try? app.snapshot() else {
+                XCTFail("Missing expanded application snapshot on visit \(cycle + 1)")
+                return
+            }
+            let actions = ["searchButton", "nearbyButton", "moreButton"]
+            let buttons = snapshotElements(root).filter { $0.elementType == .button }
+            let controls = buttons.filter { actions.contains($0.identifier) }
+            guard actions.allSatisfy({ id in controls.filter { $0.identifier == id }.count == 1 }) else {
+                let frames = controls.map { "\($0.identifier) \($0.frame)" }
+                let bars = snapshotElements(root).filter { $0.elementType == .toolbar }.map { $0.frame }
+                XCTFail("Expanded visit \(cycle + 1), app \(root.frame), bars \(bars), actions \(frames)")
+                return
+            }
             let more = app.buttons["moreButton"]
             XCTAssertTrue(more.waitForExistence(timeout: 5))
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -4294,8 +4309,10 @@ final class StandClearUITests: XCTestCase {
                 app.buttons["arrivalStatusButton"].tap()
                 XCTAssertTrue(status.waitForExistence(timeout: 5))
                 status.buttons["OK"].tap()
-                XCUIDevice.shared.orientation = .landscapeLeft
-                waitForLayout(in: app, expanded: true)
+                guard status.waitForNonExistence(timeout: 5) else {
+                    XCTFail("Arrival status must dismiss before returning to landscape")
+                    return
+                }
             }
         }
     }
