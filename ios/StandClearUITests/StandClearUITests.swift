@@ -2305,6 +2305,46 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts() {
+        let app = launchForMoreMenu(accessibilityText: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["moreButton"].tap()
+        app.buttons["linesButton"].tap()
+
+        let list = app.collectionViews["lineList"]
+        let line = app.buttons["line-4"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        XCTAssertTrue((line.value as? String)?.contains(" to ") == true,
+                      "The full regular-pattern endpoints must remain available at large text")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
+                      "The adaptive line row must stay within the compact cover")
+        let compactEndpoints = line.value as? String
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = "Compact Lines rows at accessibility XXXL"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true, readyControl: "Done")
+        XCTAssertTrue(app.navigationBars["Lines"].exists)
+        revealPlaceElement(line, in: list)
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        XCTAssertTrue(list.frame.intersects(line.frame))
+        let viewport = list.frame
+        let row = line.frame
+        XCTAssertGreaterThanOrEqual(row.minX, viewport.minX)
+        XCTAssertLessThanOrEqual(row.maxX, viewport.maxX)
+        XCTAssertEqual(line.value as? String, compactEndpoints, "Rotation must preserve both line endpoints")
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Expanded Lines rows at accessibility XXXL"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
+    @MainActor
     func testStationShowsExpressOnlyServiceAdvisory() {
         let app = XCUIApplication()
         defer { XCUIDevice.shared.orientation = .portrait }
