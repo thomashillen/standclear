@@ -3722,6 +3722,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Wall")
         selectSearchResult("419", query: "Wall", in: app)
         app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 5))
+        waitForLayout(in: app, expanded: false)
         app.buttons["searchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5), "Explicit dismissal resets the station path")
         XCTAssertEqual(field.value as? String, "Wall")

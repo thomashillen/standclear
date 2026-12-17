@@ -109,21 +109,20 @@ struct MapShell: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
-                    if mapOnly {
-                        ExpandedTransitToolbar(search: { showSearch(expanded: true) },
-                                               nearby: { showNearby(expanded: true) },
-                                               menu: AnyView(moreMenu), clearRoute: expandedToolbar.clearRoute, alignTrailing: true)
-                    } else if !expanded {
+                    // Keep one map toolbar identity across rotation. Only the
+                    // inspector owns controls while its column is presented.
+                    if !expanded || mapOnly {
                         ToolbarItem(placement: .topBarTrailing) {
                             if selectedTrip != nil, !routePanelIsCollapsed {
                                 clearRouteButton
                             }
                         }
                         ToolbarItemGroup(placement: .bottomBar) {
-                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
+                            if mapOnly { Spacer() }
+                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: expanded) }
                                 .accessibilityIdentifier("searchButton")
-                            Spacer()
-                            Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
+                            if !mapOnly { Spacer() }
+                            Button("Nearby", systemImage: "location") { showNearby(expanded: expanded) }
                                 .accessibilityIdentifier("nearbyButton")
                             moreMenu
                         }
@@ -777,14 +776,12 @@ struct ExpandedTransitToolbar: ToolbarContent {
     let nearby: () -> Void
     let menu: AnyView
     let clearRoute: AnyView?
-    var alignTrailing = false
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .bottomBar) {
-            if alignTrailing { Spacer() }
             Button("Search", systemImage: "magnifyingglass", action: search)
                 .accessibilityIdentifier("searchButton")
-            if !alignTrailing { Spacer() }
+            Spacer()
             Button("Nearby", systemImage: "location", action: nearby)
                 .accessibilityIdentifier("nearbyButton")
             menu
