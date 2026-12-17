@@ -1413,6 +1413,37 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func waitForExpandedAlertToolbar(in app: XCUIApplication) {
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        var observation = "no sample"
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            // Sample both frames in the same presentation during rotation.
+            let start = ProcessInfo.processInfo.systemUptime
+            guard let root = try? app.snapshot() else {
+                observation = "snapshot unavailable"
+                return false
+            }
+            let elements = self.snapshotElements(root)
+            let controls = elements.filter { $0.elementType == .button && $0.identifier == "searchButton" }
+            observation = "search count=\(controls.count), snapshot seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            guard controls.count == 1, let control = controls.first,
+                  let window = elements.first(where: { $0.elementType == .window }) else { return false }
+            let bounds = window.frame
+            let frame = control.frame
+            observation += ", window=\(bounds), search=\(frame)"
+            guard !bounds.isNull, !bounds.isInfinite, !frame.isNull, !frame.isInfinite,
+                  bounds.width > bounds.height, bounds.height > 0,
+                  frame.width > 0, frame.height > 0, bounds.contains(frame),
+                  frame.midX > bounds.midX, ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let hittable = app.buttons["searchButton"].isHittable
+            observation += ", hittable=\(hittable), total seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            return hittable && ProcessInfo.processInfo.systemUptime <= deadline
+        } }
+        XCTAssertTrue(waitForMapObservation(ready, in: app, deadline: deadline),
+                      "Expanded alert toolbar failed to settle: \(observation)")
+    }
+
+    @MainActor
     func testAdvisoryWindowRequiresCurrentReportAcrossLayouts() {
         let app = launchForMoreMenu(arguments: ["--ui-test-alert-recovery"])
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -1453,7 +1484,7 @@ final class StandClearUITests: XCTestCase {
         add(compact)
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true)
+        waitForExpandedAlertToolbar(in: app)
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         revealPlaceElement(window, in: list)
         XCTAssertTrue(window.label.contains("New York"))
