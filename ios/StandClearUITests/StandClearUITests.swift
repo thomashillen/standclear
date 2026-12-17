@@ -1815,8 +1815,10 @@ final class StandClearUITests: XCTestCase {
 
         reveal(summary)
         summary.tap()
-        let advisory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
-        XCTAssertTrue(advisory.waitForExistence(timeout: 5))
+        // Restrict the lookup to the station disclosure, excluding live map annotations.
+        let advisory = list.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")).firstMatch
+        XCTAssertTrue(advisory.waitForExistence(timeout: 5),
+                      "Advisory missing after tap. Summary: \(elementState(summary)), list: \(elementState(list))")
         summary.tap()
         reveal(arrival)
         XCTAssertTrue(arrival.label.contains("Northbound"), "Direction remains available to VoiceOver even when its section supplies the visual label")
