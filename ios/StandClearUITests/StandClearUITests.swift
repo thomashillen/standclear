@@ -1283,6 +1283,7 @@ final class StandClearUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(delayedReport.waitForExistence(timeout: 10))
         let initialDelayedReport = delayedReport.exists ? delayedReport.label : "<missing>"
+        XCTAssertTrue(initialDelayedReport.contains("New York time"), "VoiceOver must identify the report time zone")
         let delayedInitialCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         delayedInitialCapture.name = "Unconfirmed advisory report before automatic refresh"
         delayedInitialCapture.lifetime = .keepAlways
@@ -1298,6 +1299,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [delayedHold], timeout: 75), .completed)
         XCTAssertTrue(delayedReport.exists, "Automatic refresh must retain an unconfirmed report until explicit Retry")
         let polledDelayedReport = delayedReport.exists ? delayedReport.label : "<missing>"
+        XCTAssertTrue(polledDelayedReport.contains("New York time"), "VoiceOver must identify the report time zone")
         XCTAssertNotEqual(initialDelayedReport, polledDelayedReport, "A new automatic report must advance the displayed last-report date")
         XCTAssertTrue(retry.exists, "Automatic refresh must not consume the fixture's explicit Retry failure")
         XCTAssertFalse(list.staticTexts["Service alerts unavailable"].exists)
@@ -1748,7 +1750,9 @@ final class StandClearUITests: XCTestCase {
         let retry = list.buttons["stationAlertsRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(list.staticTexts["Alert status unconfirmed"].exists)
-        XCTAssertTrue(list.staticTexts["stationAlertLastReport"].exists)
+        let report = list.staticTexts["stationAlertLastReport"]
+        XCTAssertTrue(report.exists)
+        XCTAssertTrue(report.label.contains("New York time"), "Station report times must identify their zone at every layout and text size")
         XCTAssertFalse(list.staticTexts["Arrival feed connected"].exists)
         XCTAssertFalse(list.staticTexts["Service alerts"].exists, "A separate heading must not displace arrivals")
         let cover = list.otherElements.matching(identifier: "stationArrivalCover").firstMatch
@@ -3701,9 +3705,19 @@ final class StandClearUITests: XCTestCase {
             waitForLayout(in: app, expanded: true)
         }
         defer { XCUIDevice.shared.orientation = .portrait }
-        app.buttons["searchButton"].tap()
+        let searchButton = app.buttons["searchButton"]
+        searchButton.tap()
         let search = app.searchFields[unifiedSearchPrompt]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        guard search.waitForExistence(timeout: 5) else {
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = "Station search missing after toolbar tap"
+            capture.lifetime = .keepAlways
+            add(capture)
+            let inspector = app.navigationBars["Search"].exists
+            let nearby = app.navigationBars["Nearby arrivals"].exists
+            XCTFail("Missing station search field after tap. expanded=\(expanded) search=\(inspector) nearby=\(nearby) fields=\(app.searchFields.count)")
+            return
+        }
         guard focusSearchField(search, in: app) else { return }
         search.typeText("Wall\n")
         if !expanded, !locationGranted {
