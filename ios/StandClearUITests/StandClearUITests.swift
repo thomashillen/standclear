@@ -2909,6 +2909,10 @@ final class StandClearUITests: XCTestCase {
         restore.tap()
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertEqual(map.value as? String, selectedRoute)
+        // The retained list can reopen below the choices at the transfer.
+        // Start from the origin so a lazy, offscreen choice has a known direction.
+        revealPlaceElement(origin, in: list, downward: false)
+        XCTAssertTrue(origin.label.contains("55 Wall Street"))
         revealPlaceElement(choice, in: list)
         XCTAssertEqual(choice.value as? String, "Selected")
         if largestText {
