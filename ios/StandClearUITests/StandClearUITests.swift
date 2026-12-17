@@ -4771,16 +4771,18 @@ final class StandClearUITests: XCTestCase {
                 }
             }
         }
-        expectation(for: ready, evaluatedWith: result)
-        let failuresBefore = testRun?.failureCount ?? 0
-        waitForExpectations(timeout: 10)
+        let readiness = XCTNSPredicateExpectation(predicate: ready, object: app)
+        let verdict = XCTWaiter.wait(for: [readiness], timeout: 10)
         recordGeometryObservations(observations, context: "Station picker \(stationID) query \(query)")
-        if (testRun?.failureCount ?? 0) > failuresBefore {
+        guard verdict == .completed else {
+            let sample = observations.last ?? "No snapshot completed"
+            XCTFail("Station picker \(stationID) readiness \(verdict), last observation: \(sample)")
             recordGeometryFailure(in: app, context: "Station picker readiness")
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = "Station picker after failed readiness verdict"
             capture.lifetime = .keepAlways
             add(capture)
+            return
         }
         if query == "Wall" {
             XCTAssertFalse(app.buttons["placeResult-fixture-55-wall-street"].exists,
