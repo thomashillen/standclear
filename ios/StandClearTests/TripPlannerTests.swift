@@ -184,6 +184,19 @@ final class TripPlannerTests: XCTestCase {
         XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: [boarding, alighting], snapshot: unknownCoverage,
                                                now: now, feedUnavailable: false),
                      "A fresh boarding prediction without an H03 update is unknown coverage, not confirmed service")
+
+        for missingID in ["", "  "] {
+            let anonymous = Snapshot(generatedAt: snapshot.generatedAt, trains: [], arrivals: [
+                Arrival(routeId: "A", stopId: boardingStop.id, direction: "S",
+                        eta: lefferts.eta, tripId: missingID, destStopId: "A65"),
+                Arrival(routeId: "A", stopId: alightingStop.id, direction: "S",
+                        eta: farRockawayAtHoward.eta, tripId: missingID, destStopId: "H11")
+            ])
+            XCTAssertEqual(Transit.arrivals(for: boarding, snapshot: anonymous, now: now).count, 1)
+            XCTAssertNil(TripPlanner.nextDeparture(for: leg, stations: [boarding, alighting], snapshot: anonymous,
+                                                   now: now, feedUnavailable: false),
+                         "Two unidentified predictions cannot establish same-train service")
+        }
     }
 
     func testFirstBoardingUsesWalkAndEntryButKeepsPlatformPrediction() throws {

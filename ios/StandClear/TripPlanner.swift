@@ -183,7 +183,8 @@ enum TripPlanner {
         let alightingArrivals = Transit.arrivals(for: alightingStation, snapshot: snapshot, now: now)
         return Transit.arrivals(for: boardingStation, snapshot: snapshot, now: now).filter { boarding in
             guard boarding.stopId == (leg.boardingStopIDsByRoute[boarding.routeId] ?? leg.boardStopId),
-                  leg.routeIDs.contains(boarding.routeId), boarding.direction == leg.direction else { return false }
+                  leg.routeIDs.contains(boarding.routeId), boarding.direction == leg.direction,
+                  !boarding.tripId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             let alightingStopID = leg.alightingStopIDsByRoute[boarding.routeId] ?? leg.alightStopId
             return alightingArrivals.contains {
                 $0.tripId == boarding.tripId && $0.routeId == boarding.routeId &&
