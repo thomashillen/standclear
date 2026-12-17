@@ -2033,11 +2033,15 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         search.tap()
         let recent = app.buttons["recentStation-419"]
-        revealPlaceElement(recent, in: list)
+        revealPlaceElement(recent, in: list, navigationBar: app.navigationBars["Search"])
         let emptyQuery = field.value as? String
         XCTAssertTrue(recent.label.contains("Favorite"))
         recent.press(forDuration: 1)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        guard toggle.waitForExistence(timeout: 5) else {
+            recordPlaceSelectionFailure(context: "Expanded recent station context menu missing", target: recent)
+            XCTFail("Favorite action absent after long press. Row=\(recent.frame) Search=\(app.navigationBars["Search"].frame)")
+            return
+        }
         XCTAssertEqual(toggle.label, "Remove from favorites")
         toggle.tap()
         XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
@@ -3319,14 +3323,15 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
+                                    navigationBar: XCUIElement? = nil,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
         // Trip details has a pinned navigation bar too. A row underneath it
         // needs a drag toward the top, even if it is inside the list frame.
         let tripDetails = app.navigationBars["Trip details"]
-        let nav = tripDetails.exists ? tripDetails
-            : app.navigationBars["From"].exists ? app.navigationBars["From"] : app.navigationBars["Route preview"]
+        let nav = navigationBar ?? (tripDetails.exists ? tripDetails
+            : app.navigationBars["From"].exists ? app.navigationBars["From"] : app.navigationBars["Route preview"])
         var towardBottom = downward
         for _ in 0 ..< 18 {
             let bounds = list.frame
