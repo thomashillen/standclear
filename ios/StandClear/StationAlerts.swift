@@ -141,10 +141,33 @@ extension StationAlert {
     }
 }
 
+enum AlertReportTime {
+    static let newYork = TimeZone(identifier: "America/New_York")!
+
+    static func text(_ date: Date, compactRelativeTo now: Date? = nil, locale: Locale = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = newYork
+        let sameDay = now.map { calendar.isDate(date, inSameDayAs: $0) } ?? false
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = newYork
+        formatter.setLocalizedDateFormatFromTemplate(sameDay ? "jmz" : "yMMMdjmz")
+        return formatter.string(from: date)
+    }
+
+    static func spoken(_ date: Date, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = newYork
+        formatter.dateStyle = .full
+        formatter.timeStyle = .long
+        return "\(formatter.string(from: date)), New York time"
+    }
+}
+
 enum ReportedAlertWindow: Equatable {
     case starts(Date), endsSoon(Date, minutes: Int), until(Date)
-
-    private static let newYork = TimeZone(identifier: "America/New_York")!
 
     func text(relativeTo now: Date, locale: Locale = .current) -> String {
         switch self {
@@ -165,7 +188,7 @@ enum ReportedAlertWindow: Equatable {
         }
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.timeZone = Self.newYork
+        formatter.timeZone = AlertReportTime.newYork
         formatter.dateStyle = .full
         formatter.timeStyle = .long
         return "\(prefix) \(formatter.string(from: date)). New York time. Not a guaranteed service restoration time."
@@ -173,12 +196,12 @@ enum ReportedAlertWindow: Equatable {
 
     private func point(_ date: Date, relativeTo now: Date, locale: Locale) -> String {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = Self.newYork
+        calendar.timeZone = AlertReportTime.newYork
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.calendar = calendar
-        formatter.timeZone = Self.newYork
+        formatter.timeZone = AlertReportTime.newYork
         formatter.setLocalizedDateFormatFromTemplate(days <= 0 ? "jmz" : days <= 6 ? "Ejmz" : "MMMdjmz")
         return formatter.string(from: date)
     }
@@ -315,7 +338,8 @@ private struct ServiceAlertSection: View {
                 if compact {
                     compactStatus("Alert status unconfirmed", symbol: "clock", lastReported: date)
                 } else {
-                    Label("Last reported \(date.formatted(date: .abbreviated, time: .shortened)). Current alert status is unconfirmed.", systemImage: "clock")
+                    Label("Last reported \(AlertReportTime.text(date)). Current alert status is unconfirmed.", systemImage: "clock")
+                        .accessibilityLabel("Last reported \(AlertReportTime.spoken(date)). Current alert status is unconfirmed.")
                     lineRetryButton
                 }
             case .unknown:
@@ -406,11 +430,10 @@ private struct ServiceAlertSection: View {
             Label(title, systemImage: symbol)
                 .font(.subheadline)
             if let lastReported {
-                let dateStyle: Date.FormatStyle.DateStyle = Calendar.current.isDate(lastReported, inSameDayAs: now) ? .omitted : .abbreviated
-                Text("Last report \(lastReported.formatted(date: dateStyle, time: .shortened))")
+                Text("Last report \(AlertReportTime.text(lastReported, compactRelativeTo: now))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("Last reported \(lastReported.formatted(date: .complete, time: .shortened))")
+                    .accessibilityLabel("Last reported \(AlertReportTime.spoken(lastReported))")
                     .accessibilityIdentifier("stationAlertLastReport")
             }
         }
