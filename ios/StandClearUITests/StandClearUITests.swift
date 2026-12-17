@@ -2320,6 +2320,7 @@ final class StandClearUITests: XCTestCase {
                       "The full regular-pattern endpoints must remain available at large text")
         XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
                       "The adaptive line row must stay within the compact cover")
+        let compactEndpoints = line.value as? String
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         compact.name = "Compact Lines rows at accessibility XXXL"
         compact.lifetime = .keepAlways
@@ -2332,6 +2333,11 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
         XCTAssertTrue(line.isHittable)
         XCTAssertTrue(list.frame.intersects(line.frame))
+        let viewport = list.frame
+        let row = line.frame
+        XCTAssertGreaterThanOrEqual(row.minX, viewport.minX)
+        XCTAssertLessThanOrEqual(row.maxX, viewport.maxX)
+        XCTAssertEqual(line.value as? String, compactEndpoints, "Rotation must preserve both line endpoints")
         let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         expanded.name = "Expanded Lines rows at accessibility XXXL"
         expanded.lifetime = .keepAlways

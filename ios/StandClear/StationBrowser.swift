@@ -899,7 +899,7 @@ private struct LineBrowserRow: View {
     private var title: some View {
         Text("\(RouteBadge.displayID(line.routeId)) line")
             .font(.headline)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var endpoints: some View {
