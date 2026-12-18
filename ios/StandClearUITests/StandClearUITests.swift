@@ -1185,6 +1185,21 @@ final class StandClearUITests: XCTestCase {
             capture.name = "Location choice " + orientation + (accessibilityText ? " largest text" : " default text")
             capture.lifetime = .keepAlways
             add(capture)
+
+            if !landscape {
+                // A rider may look up a station without making a location decision.
+                app.buttons["searchButton"].tap()
+                XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
+                let field = app.searchFields[unifiedSearchPrompt]
+                guard focusSearchField(field, in: app) else { return }
+                field.typeText("Wall\n")
+                XCTAssertTrue(app.buttons["station-419"].waitForExistence(timeout: 10))
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+                app.buttons["Done"].tap()
+                XCTAssertTrue(app.navigationBars["Search"].waitForNonExistence(timeout: 5))
+                XCTAssertTrue(consent.waitForExistence(timeout: 10))
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+            }
         }
         consent.tap()
         let deny = system.alerts.buttons["Don’t Allow"]
