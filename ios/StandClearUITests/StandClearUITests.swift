@@ -1273,6 +1273,11 @@ final class StandClearUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
+        let restoredLabel = compactArrival.label
+        XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertTrue(compactArrival.isHittable)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
         XCTAssertFalse(consent.exists)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         // Select a different station from the closest (Times Square) to prove
