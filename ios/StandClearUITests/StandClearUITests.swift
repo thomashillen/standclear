@@ -145,9 +145,15 @@ final class StandClearUITests: XCTestCase {
         waitForExpectations(timeout: 20)
         captureLocationGlance(in: app, context: "Failed location accessibilityXXXL short landscape")
         assertLocationGlanceVisible(in: app, accessibilityText: true)
+        // Clearing simulated location can still deliver a cached, expired fix.
+        // Pin the exact failure before entering help, including across rotation.
+        guard let reason = help.value as? String,
+              ["Your location is unavailable. Try again or search for a station.",
+               "Your location is out of date. Try again or search for a station."].contains(reason)
+        else { return XCTFail("Missing or unexpected map failure: \(String(describing: help.value))") }
         help.tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
-        let message = app.staticTexts["Your location is unavailable. Try again or search for a station."].firstMatch
+        let message = app.collectionViews["stationList"].staticTexts[reason].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 5), "Landscape \(locationHelpObservation(in: app)). Passive help must preserve the complete failure until the rider chooses Retry")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists)
         XCUIDevice.shared.orientation = .portrait
@@ -4003,8 +4009,14 @@ final class StandClearUITests: XCTestCase {
         if expanded {
             app.navigationBars["Trip details"].buttons.element(boundBy: 0).tap()
         } else {
+            guard waitForCompactMoreAfterDone(in: app) else {
+                return XCTFail("Compact toolbar did not return after clearing the route")
+            }
             app.buttons["moreButton"].tap()
-            app.buttons["directionsButton"].tap()
+            let directions = app.buttons["directionsButton"]
+            XCTAssertTrue(directions.waitForExistence(timeout: 5))
+            XCTAssertTrue(directions.isHittable)
+            directions.tap()
         }
         XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
         // Returning from details preserves scroll position. Start below the

@@ -124,6 +124,7 @@ struct NearbyGlancePanel: View {
         } else if let message = location.message {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location unavailable", hint: "Show location details and Retry location in Nearby arrivals")
+                    .accessibilityValue(message)
             } else {
                 Text(message).font(.caption)
                 Button(action: location.start) {

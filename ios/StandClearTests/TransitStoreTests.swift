@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 @testable import StandClear
 import XCTest
@@ -5,6 +6,13 @@ import XCTest
 @MainActor
 final class TransitStoreTests: XCTestCase {
     private let generatedAt = Date.now.timeIntervalSince1970 * 1000
+
+    func testLocationRequestFailureProvidesCompleteRetryMessage() {
+        let location = LocationStore()
+        location.locationManager(CLLocationManager(), didFailWithError: NSError(domain: kCLErrorDomain, code: CLError.Code.locationUnknown.rawValue))
+        XCTAssertNil(location.availableCoordinate)
+        XCTAssertEqual(location.message, "Your location is unavailable. Try again or search for a station.")
+    }
 
     func testBothAuthorizedStatesOfferPermissionManagement() {
         for access in [SettingsLocationAccess(authorization: .authorizedWhenInUse),
