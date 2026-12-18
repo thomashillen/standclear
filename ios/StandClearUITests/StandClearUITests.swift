@@ -3585,21 +3585,14 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     func testSearchAndNearbyPresentOneNativeSheet() {
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            if deny.exists {
-                deny.tap(); return true
-            }
-            return false
-        }
         app.terminate()
+        app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-test-fixture"]
         app.launch()
         let search = app.buttons["searchButton"]
         XCTAssertTrue(search.waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         search.tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.searchFields.firstMatch.exists)
@@ -3611,7 +3604,8 @@ final class StandClearUITests: XCTestCase {
         app.buttons["nearbyButton"].tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Search"].exists)
-        XCTAssertTrue(app.staticTexts["Location access is off"].waitForExistence(timeout: 5))
+        let nearbyDenied = app.collectionViews["stationList"].staticTexts["Location access is off"]
+        XCTAssertTrue(nearbyDenied.waitForExistence(timeout: 5))
         let nearby = XCTAttachment(screenshot: app.screenshot())
         nearby.name = "Native nearby denied-permission state"
         nearby.lifetime = .keepAlways
@@ -3619,7 +3613,7 @@ final class StandClearUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(search.exists)
         app.buttons["nearbyButton"].tap()
-        XCTAssertTrue(app.staticTexts["Location access is off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(nearbyDenied.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
