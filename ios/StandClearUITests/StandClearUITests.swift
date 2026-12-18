@@ -2329,7 +2329,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         waitForLayout(in: app, expanded: true, readyControl: "Done")
         XCTAssertTrue(app.navigationBars["Lines"].exists)
-        revealPlaceElement(line, in: list)
+        revealPlaceElement(line, in: list, navigationBar: app.navigationBars["Lines"])
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
         XCTAssertTrue(line.isHittable)
         XCTAssertTrue(list.frame.intersects(line.frame))
@@ -2342,6 +2342,10 @@ final class StandClearUITests: XCTestCase {
         expanded.name = "Expanded Lines rows at accessibility XXXL"
         expanded.lifetime = .keepAlways
         add(expanded)
+
+        line.tap()
+        XCTAssertTrue(app.navigationBars["4 line"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.collectionViews["lineStationList"].waitForExistence(timeout: 10))
     }
 
     @MainActor
