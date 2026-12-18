@@ -548,6 +548,7 @@ final class TransitStore {
                     ] : []) + (includeOperational ? [
                         arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90),
                         arrival(id: "fixture-e-jamaica", route: "E", stop: "F11", direction: "N", destination: "G05", eta: timestamp + 450),
+                        arrival(id: "fixture-e-jamaica", route: "E", stop: "G05", direction: "N", destination: "G05", eta: timestamp + 900),
                     ] : []) + (includeMuseum ? museumArrivals(at: timestamp) : []) + groupedArrivals(at: timestamp),
                 ]
             default:
@@ -617,13 +618,21 @@ final class TransitStore {
             let wallStreet = [
                 arrival(id: "museum-4-s", route: "4", stop: "419", direction: "S", destination: "420", eta: timestamp + 360),
                 arrival(id: "museum-4-n-later", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 540),
+                arrival(id: "ui-fixture-4-n", route: "4", stop: "629", direction: "N", destination: "629", eta: timestamp + 480),
+                arrival(id: "museum-4-n-later", route: "4", stop: "629", direction: "N", destination: "629", eta: timestamp + 840),
             ]
-            return wallStreet + ["R16", "R15", "R17", "R14", "R13", "R11"].enumerated().flatMap { index, platform in
+            let platformPredictions = ["R16", "R15", "R17", "R14", "R13", "R11"].enumerated().flatMap { index, platform in
                 let offset = Double(index * 90)
                 return [arrival(id: "museum-n-n", route: "N", stop: platform, direction: "N", destination: "R04", eta: timestamp + 540 + offset),
                         arrival(id: "museum-w-n", route: "W", stop: platform, direction: "N", destination: "R04", eta: timestamp + 720 + offset),
                         arrival(id: "museum-w-s", route: "W", stop: platform, direction: "S", destination: "R17", eta: timestamp + 60 + offset)]
             }
+            let downstreamPredictions = ["R09", "R08", "R06", "R05", "R04"].enumerated().flatMap { index, platform in
+                let offset = Double(index * 90)
+                return [arrival(id: "museum-n-n", route: "N", stop: platform, direction: "N", destination: "R04", eta: timestamp + 1080 + offset),
+                        arrival(id: "museum-w-n", route: "W", stop: platform, direction: "N", destination: "R04", eta: timestamp + 1260 + offset)]
+            }
+            return wallStreet + platformPredictions + downstreamPredictions
         }
 
         private static func duplicateNameStationArrivals(at timestamp: Double) -> [[String: Any]] {
