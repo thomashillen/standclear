@@ -2161,7 +2161,7 @@ final class StandClearUITests: XCTestCase {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
-        app.launchArguments = ["--ui-test-fixture"]
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names"]
         addUIInterruptionMonitor(withDescription: "Location permission") { alert in
             let deny = alert.buttons["Don’t Allow"]
             guard deny.exists else { return false }
@@ -2204,6 +2204,8 @@ final class StandClearUITests: XCTestCase {
         let shortcut = app.buttons["savedPlace-Home"]
         XCTAssertTrue(shortcut.waitForExistence(timeout: 10))
         XCTAssertTrue(shortcut.label.contains("Wall St"))
+        XCTAssertTrue(shortcut.label.contains("Routes: 4"), "Home must identify Wall St 419 after relaunch")
+        XCTAssertFalse(shortcut.label.contains("Routes: 1"), "Wall St 230 is a different station")
         let shortcutCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shortcutCapture.name = "Home station shortcut after relaunch without location"
         shortcutCapture.lifetime = .keepAlways
