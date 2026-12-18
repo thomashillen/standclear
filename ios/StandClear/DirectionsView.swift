@@ -38,7 +38,9 @@ struct DirectionsView: View {
                     }
                     .modifier(ExpandedTransitToolbarModifier())
                 } label: {
-                    LabeledContent("From", value: selection.origin(in: store.stations)?.stop.name ?? "Choose station")
+                    LabeledContent("From") {
+                        DirectionStationValue(station: selection.origin(in: store.stations))
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -56,7 +58,9 @@ struct DirectionsView: View {
                     }
                     .modifier(ExpandedTransitToolbarModifier())
                 } label: {
-                    LabeledContent("To", value: selection.destination(in: store.stations)?.stop.name ?? "Choose station")
+                    LabeledContent("To") {
+                        DirectionStationValue(station: selection.destination(in: store.stations))
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -149,6 +153,57 @@ struct DirectionsView: View {
     }
 }
 
+struct DirectionStationSummary: Equatable {
+    let name: String
+    let routes: [String]
+
+    var routeNames: [String] {
+        routes.map { TransitRouteIdentity($0).spokenName }
+    }
+
+    var accessibilityText: String {
+        guard !routes.isEmpty else { return name }
+        return "\(name), Routes: \(routeNames.joined(separator: ", "))"
+    }
+
+    init(station: Station) {
+        name = station.stop.name
+        routes = station.routes
+    }
+}
+
+private struct DirectionStationValue: View {
+    let station: Station?
+
+    var body: some View {
+        if let station {
+            let summary = DirectionStationSummary(station: station)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(summary.name)
+                    HStack(spacing: 4) {
+                        ForEach(summary.routes, id: \.self) { route in
+                            RouteBadge(routeID: route)
+                        }
+                    }
+                }
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(summary.name)
+                    if !summary.routes.isEmpty {
+                        Text("Routes: \(summary.routeNames.joined(separator: " · "))")
+                            .font(.subheadline)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(summary.accessibilityText))
+        } else {
+            Text("Choose station")
+        }
+    }
+}
+
 struct DirectionStationPicker: View {
     @Environment(\.expandedTransitPanel) private var expandedPanel
     let stations: [Station]
@@ -214,7 +269,7 @@ private struct TripItineraryView: View {
                     TripRouteLabels(routes: leg.routeIDs)
                     Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
                     Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
-                    DeparturePredictionView(leg: leg, store: store, isTransfer: index > 0)
+                    DeparturePredictionView(leg: leg, stop: stopName(leg.alightStopId), store: store, isTransfer: index > 0)
                         .accessibilityIdentifier("legPrediction-\(leg.id)")
                 }
                 .listRowBackground(expandedPanel ? Color.clear : nil)
@@ -265,6 +320,7 @@ struct TripTransferStep: View {
 
 private struct DeparturePredictionView: View {
     let leg: NativeTripLeg
+    let stop: String
     let store: TransitStore
     let isTransfer: Bool
 
@@ -273,10 +329,9 @@ private struct DeparturePredictionView: View {
             let now = Date.now
             VStack(alignment: .leading) {
                 Text(isTransfer ? "Next departure at the transfer platform" : "Next boarding prediction").font(.subheadline)
-                if let arrival = TripPlanner.nextDeparture(for: leg, stations: store.stations,
-                                                           snapshot: store.snapshot, now: now,
-                                                           feedUnavailable: store.feedError)
-                {
+                let options = TripPlanner.boardingOptions(for: leg, stations: store.stations, snapshot: store.snapshot,
+                                                          now: now, feedUnavailable: store.feedError)
+                if let arrival = options.departures.first {
                     Text("\(TransitRouteIdentity(arrival.routeId).spokenName) · \(arrival.countdown(at: now) ?? "Prediction elapsed")")
                         .font(.headline).monospacedDigit()
                     if let destination = arrival.destinationName(in: store.lines) {
@@ -290,7 +345,7 @@ private struct DeparturePredictionView: View {
                 } else {
                     Text(store.feedError || store.snapshot?.isFresh(at: now) != true
                         ? "Current predictions unavailable."
-                        : "No upcoming boarding prediction. This does not mean there is no service.")
+                        : options.guidance(for: stop) ?? "No upcoming boarding prediction. This does not mean there is no service.")
                         .foregroundStyle(.secondary)
                     Button("Retry arrivals") { Task { await store.refresh() } }
                 }
