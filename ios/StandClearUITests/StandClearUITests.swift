@@ -483,14 +483,23 @@ final class StandClearUITests: XCTestCase {
         let start = train.frame
         capture("Estimated position caption at reconciliation start")
         step(to: 4)
+        // Sample stage 4 immediately. A single accessibility query can
+        // consume the remaining budget after XCTest's initial polling delay.
+        let deadline = ProcessInfo.processInfo.systemUptime + 8
+        var samples: [String] = []
         let moved = NSPredicate { _, _ in
             MainActor.assumeIsolated {
+                let requested = ProcessInfo.processInfo.systemUptime
+                guard requested < deadline else { return false }
                 let frame = train.frame
-                return hypot(frame.midX - start.midX, frame.midY - start.midY) > 0.5
+                let completed = ProcessInfo.processInfo.systemUptime
+                let delta = hypot(frame.midX - start.midX, frame.midY - start.midY)
+                samples.append("query=\(completed - requested)s delta=\(delta)pt remaining=\(deadline - completed)s")
+                return completed <= deadline && delta > 0.5
             }
         }
-        expectation(for: moved, evaluatedWith: train)
-        waitForExpectations(timeout: 8)
+        let observed = waitForMapObservation(moved, in: app, deadline: deadline)
+        XCTAssertTrue(observed, "Station reconciliation stage 4 expanded=\(expanded) largeText=\(largeText): \(samples)")
         let middle = train.frame
         capture("Estimated position caption during route reconciliation")
         XCTAssertGreaterThan(hypot(middle.midX - start.midX, middle.midY - start.midY), 0.5)
