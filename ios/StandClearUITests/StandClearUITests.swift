@@ -2326,11 +2326,11 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
         XCTAssertTrue(line.isHittable)
-        XCTAssertTrue((line.value as? String)?.contains(" to ") == true,
-                      "The full regular-pattern endpoints must remain available at large text")
+        let compactEndpoints = line.value as? String
+        XCTAssertEqual(compactEndpoints, "59 St to Wall St",
+                       "The 4 line must announce both fixture endpoints in order")
         XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
                       "The adaptive line row must stay within the compact cover")
-        let compactEndpoints = line.value as? String
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         compact.name = "Compact Lines rows at accessibility XXXL"
         compact.lifetime = .keepAlways
