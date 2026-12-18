@@ -726,6 +726,12 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
     private var active = false
     private var expiryTask: Task<Void, Never>?
     private var schedule = LocationFixSchedule()
+    #if DEBUG && targetEnvironment(simulator)
+        // A simulator with its override cleared may still deliver a cached fix.
+        // Convert only the first result. Retry must use Core Location normally.
+        private var failFirstFix = ProcessInfo.processInfo.arguments.contains("--ui-test-fixture")
+            && ProcessInfo.processInfo.arguments.contains("--ui-test-first-fix-unavailable")
+    #endif
 
     /// Core Location invokes this manager’s delegate on its creating (main) thread.
     override init() {
@@ -768,6 +774,12 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard active else { return }
+        #if DEBUG && targetEnvironment(simulator)
+            if failFirstFix {
+                locationManager(manager, didFailWithError: NSError(domain: kCLErrorDomain, code: CLError.Code.locationUnknown.rawValue))
+                return
+            }
+        #endif
         guard let location = locations.last, location.horizontalAccuracy >= 0,
               abs(location.timestamp.timeIntervalSinceNow) < LocationFixSchedule.lifetime
         else {
@@ -794,6 +806,9 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     func locationManager(_: CLLocationManager, didFailWithError _: Error) {
+        #if DEBUG && targetEnvironment(simulator)
+            failFirstFix = false
+        #endif
         coordinate = nil
         message = "Your location is unavailable. Try again or search for a station."
     }

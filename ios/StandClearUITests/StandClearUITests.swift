@@ -75,7 +75,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.location = nil
-        app.launchArguments = ["--ui-test-fixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-first-fix-unavailable", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         guard let lifecycle = lifecycleProbe(for: app) else { return }
         defer {
             app.terminate()
@@ -145,12 +145,8 @@ final class StandClearUITests: XCTestCase {
         waitForExpectations(timeout: 20)
         captureLocationGlance(in: app, context: "Failed location accessibilityXXXL short landscape")
         assertLocationGlanceVisible(in: app, accessibilityText: true)
-        // Clearing simulated location can still deliver a cached, expired fix.
-        // Pin the exact failure before entering help, including across rotation.
-        guard let reason = help.value as? String,
-              ["Your location is unavailable. Try again or search for a station.",
-               "Your location is out of date. Try again or search for a station."].contains(reason)
-        else { return XCTFail("Missing or unexpected map failure: \(String(describing: help.value))") }
+        let reason = "Your location is unavailable. Try again or search for a station."
+        XCTAssertEqual(help.value as? String, reason, "VoiceOver must announce the complete failure before opening help")
         help.tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         let message = app.collectionViews["stationList"].staticTexts[reason].firstMatch
