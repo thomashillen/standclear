@@ -995,13 +995,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            guard alert.buttons["Allow While Using App"].exists else { return false }
-            alert.buttons["Allow While Using App"].tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let initial = arrivalFeedUpdate(in: app)
         // Permission/status interactions can outlast the initial simulated fix.
         // Seed a fresh measurement and use the normal one-shot request before
@@ -1385,15 +1380,9 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
         XCTAssertTrue(app.buttons["nearbyButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         app.buttons["nearbyButton"].tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 10))
         // Accessibility text sizes already use the large detent.
@@ -2101,14 +2090,8 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.833226, longitude: -73.860816))
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-express-arrivals"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForLayout(in: app, expanded: true)
@@ -3208,14 +3191,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let dot = app.descendants(matching: .any)["userLocationDot"].firstMatch
         XCTAssertTrue(dot.waitForExistence(timeout: 30))
         if expanded {
@@ -3765,14 +3742,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture", "-mapProvider", "Apple Maps"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         app.buttons["searchButton"].tap()
         let field = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
