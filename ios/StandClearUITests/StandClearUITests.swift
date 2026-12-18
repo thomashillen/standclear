@@ -1194,7 +1194,23 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(denied.waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Denial must leave the map open")
         XCTAssertFalse(consent.exists)
-        XCTAssertTrue(app.buttons["searchButton"].isHittable)
+        let search = app.buttons["searchButton"]
+        XCTAssertTrue(search.isHittable)
+        search.tap()
+        XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields[unifiedSearchPrompt].waitForExistence(timeout: 5))
+        XCTAssertFalse(system.alerts.firstMatch.exists)
+
+        // Keep the real denial across a cold launch without resetting authorization.
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue(denied.waitForExistence(timeout: 10))
+        XCTAssertFalse(system.alerts.firstMatch.exists)
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        XCTAssertTrue(search.isHittable)
     }
 
     @MainActor
