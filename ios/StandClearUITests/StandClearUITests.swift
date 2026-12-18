@@ -3846,19 +3846,14 @@ final class StandClearUITests: XCTestCase {
             return
         }
         defer { lifecycle?.close() }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons[locationGranted ? "Allow While Using App" : "Don’t Allow"]
-            if deny.exists {
-                deny.tap(); return true
-            }
-            return false
-        }
         app.launch()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
         if locationGranted {
+            grantFreshMapLocation(in: app)
             XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].waitForExistence(timeout: 30),
                           "Location must be available before testing the one-time origin suggestion")
+        } else {
+            denyFreshMapLocation(in: app)
         }
         if expanded {
             XCUIDevice.shared.orientation = .landscapeLeft
