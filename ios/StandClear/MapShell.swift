@@ -99,10 +99,17 @@ struct MapShell: View {
             let mapOnly = expanded && expandedPanel == .nearby
                 && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
+            let coveredBottom: CGFloat = if expanded {
+                0
+            } else if routePanelIsCollapsed {
+                collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance
+            } else {
+                mediumSheetCoversMap ? geometry.size.height / 2 : 0
+            }
             // Keep MapKit mounted across rotation. A dismissed inspector can
             // restore its previous column when the window widens again.
             HStack(spacing: 0) {
-                mapNavigation(expanded: expanded, mapOnly: mapOnly, bottomInset: geometry.safeAreaInsets.bottom)
+                mapNavigation(expanded: expanded, mapOnly: mapOnly, coveredBottom: coveredBottom)
                     .frame(maxWidth: .infinity)
                 if expanded && !mapOnly {
                     panelNavigation(expandedPanel, expanded: true)
@@ -260,11 +267,11 @@ struct MapShell: View {
         }
     }
 
-    private func mapNavigation(expanded: Bool, mapOnly: Bool, bottomInset: CGFloat) -> some View {
+    private func mapNavigation(expanded: Bool, mapOnly: Bool, coveredBottom: CGFloat) -> some View {
         NavigationStack {
             GeometryReader { mapGeometry in
                 map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
-                    coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + bottomInset + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
+                    coveredBottom: coveredBottom,
                     maximumGlanceHeight: mapGeometry.size.height * 0.55)
             }
             .navigationTitle("StandClear")
