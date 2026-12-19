@@ -2316,7 +2316,17 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     func testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts() {
-        let app = launchForMoreMenu(accessibilityText: true)
+        checkLineBrowserRows(accessibilityText: true)
+    }
+
+    @MainActor
+    func testLineBrowserRowsMoveFromSheetToExpandedPanel() {
+        checkLineBrowserRows(accessibilityText: false)
+    }
+
+    @MainActor
+    private func checkLineBrowserRows(accessibilityText: Bool) {
+        let app = launchForMoreMenu(accessibilityText: accessibilityText)
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
         app.buttons["linesButton"].tap()
@@ -2332,12 +2342,18 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
                       "The adaptive line row must stay within the compact cover")
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        compact.name = "Compact Lines rows at accessibility XXXL"
+        compact.name = accessibilityText ? "Compact Lines rows at accessibility XXXL" : "Compact Lines rows at default text"
         compact.lifetime = .keepAlways
         add(compact)
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true, readyControl: "Done")
+        // Accessibility sizes keep the sheet even in landscape. Only the
+        // default-size inspector has its own trailing map toolbar.
+        waitForLayout(in: app, expanded: true, readyControl: accessibilityText ? "Done" : "moreButton")
+        XCTAssertEqual(app.buttons["Done"].exists, accessibilityText)
+        if !accessibilityText {
+            XCTAssertGreaterThan(list.frame.midX, app.windows.firstMatch.frame.midX)
+        }
         XCTAssertTrue(app.navigationBars["Lines"].exists)
         revealPlaceElement(line, in: list, navigationBar: app.navigationBars["Lines"])
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
@@ -2348,10 +2364,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row.minX, viewport.minX)
         XCTAssertLessThanOrEqual(row.maxX, viewport.maxX)
         XCTAssertEqual(line.value as? String, compactEndpoints, "Rotation must preserve both line endpoints")
-        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        expanded.name = "Expanded Lines rows at accessibility XXXL"
-        expanded.lifetime = .keepAlways
-        add(expanded)
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = accessibilityText ? "Landscape Lines sheet at accessibility XXXL" : "Expanded Lines panel at default text"
+        landscape.lifetime = .keepAlways
+        add(landscape)
 
         line.tap()
         XCTAssertTrue(app.navigationBars["4 line"].waitForExistence(timeout: 10))
