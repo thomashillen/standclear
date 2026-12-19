@@ -811,7 +811,7 @@ struct LineBrowser<StationDetail: View>: View {
                 NavigationLink(value: LineDestination.route(line.routeId)) {
                     LineBrowserRow(line: line)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(TransitRouteIdentity(line.routeId).spokenName) line")
+                    .accessibilityLabel(TransitRouteIdentity(line.routeId).lineTitle)
                     .accessibilityValue([line.stops.first?.name, line.stops.last?.name].compactMap(\.self).joined(separator: " to "))
                     .accessibilityHint("Browse stations on this route")
                 }
@@ -897,7 +897,7 @@ private struct LineBrowserRow: View {
     }
 
     private var title: some View {
-        Text("\(RouteBadge.displayID(line.routeId)) line")
+        Text(TransitRouteIdentity(line.routeId).lineTitle)
             .font(.headline)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -971,7 +971,7 @@ private struct LineStations: View {
             .listStyle(.plain)
             .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
-            .navigationTitle("\(RouteBadge.displayID(line.routeId)) line")
+            .navigationTitle(TransitRouteIdentity(line.routeId).lineTitle)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("lineStationList")
         }
