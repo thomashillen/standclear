@@ -3023,7 +3023,8 @@ final class StandClearUITests: XCTestCase {
         unionCapture.name = "Union Square route choice — expanded \(expanded), largest type \(largeType)"
         unionCapture.lifetime = .keepAlways
         add(unionCapture)
-        revealPlaceElement(lexington, in: list)
+        revealPlaceElement(lexington, in: list, navigationBar: app.navigationBars["Directions"],
+                           avoidSheetToolbar: true)
         let instruction = "Change to N/W at Lexington Av/59 St"
         XCTAssertTrue(lexington.label.contains(instruction))
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -3471,6 +3472,7 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
                                     returningToOrigin: Bool = false, navigationBar: XCUIElement? = nil,
+                                    avoidSheetToolbar: Bool = false,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
@@ -3491,6 +3493,17 @@ final class StandClearUITests: XCTestCase {
             }
             for frame in toolbarFrames where frame.intersects(bounds) && frame.minY > top && frame.height < bounds.height {
                 bottom = min(bottom, frame.minY)
+            }
+            // Directions can have a bottom toolbar even when the map
+            // controls are hidden. A tall row can be hittable above it
+            // while XCTest's default center tap lands on the toolbar.
+            if avoidSheetToolbar {
+                for toolbar in app.toolbars.allElementsBoundByIndex {
+                    let frame = toolbar.frame
+                    if frame.intersects(bounds), frame.minY > top, frame.width > bounds.width / 2 {
+                        bottom = min(bottom, frame.minY)
+                    }
+                }
             }
             let keyboard = app.keyboards.firstMatch
             if keyboard.exists {
