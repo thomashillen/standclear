@@ -3188,7 +3188,24 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
             waitForLayout(in: app, expanded: true)
         }
-        app.buttons["searchButton"].tap()
+        let search = app.buttons["searchButton"]
+        if expanded {
+            // After rotation the toolbar overlaps a live arrival row. Exercise
+            // the visible button center in the settled landscape window.
+            let window = app.windows.firstMatch
+            let bounds = window.frame
+            let frame = search.frame
+            guard search.isHittable, bounds.contains(frame), frame.midX > bounds.midX,
+                  frame.width >= 44, frame.height >= 44 else {
+                return XCTFail("Expanded Search unavailable: \(frame) in \(bounds)")
+            }
+            XCTContext.runActivity(named: "Tap expanded Search center: \(frame) in \(bounds)") { _ in
+                window.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+            }
+        } else {
+            search.tap()
+        }
         let field = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         guard focusSearchField(field, in: app) else { return }
