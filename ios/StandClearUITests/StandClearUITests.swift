@@ -1181,6 +1181,23 @@ final class StandClearUITests: XCTestCase {
             capture.lifetime = .keepAlways
             add(capture)
 
+            if !landscape && !accessibilityText {
+                app.buttons["moreButton"].tap()
+                app.buttons["settingsButton"].tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+                let guidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "On the map, tap “Use my location”")).firstMatch
+                XCTAssertTrue(guidance.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.descendants(matching: .any)["settingsOpenSystemSettings"].exists)
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+                let settingsCapture = XCTAttachment(screenshot: app.screenshot())
+                settingsCapture.name = "Settings before location consent"
+                settingsCapture.lifetime = .keepAlways
+                add(settingsCapture)
+                app.buttons["Done"].tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 5))
+                XCTAssertTrue(consent.waitForExistence(timeout: 10))
+            }
+
             if !landscape {
                 // A rider may look up a station without making a location decision.
                 app.buttons["searchButton"].tap()
