@@ -1292,6 +1292,22 @@ final class StandClearUITests: XCTestCase {
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
         XCTAssertFalse(consent.exists)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        // Follow the same station and route group across rotation, even if
+        // the order of the glance buttons changes in the wider layout.
+        let restoredArrival = app.buttons[compactArrival.identifier]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true)
+        XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
+        XCTAssertTrue(restoredArrival.isHittable)
+        XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        XCUIDevice.shared.orientation = .portrait
+        waitForLayout(in: app, expanded: false)
+        XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
+        XCTAssertTrue(restoredArrival.isHittable)
         // Select a different station from the closest (Times Square) to prove
         // the compact sheet is driven by the specific glance row tapped.
         let penn = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-128:")).firstMatch
