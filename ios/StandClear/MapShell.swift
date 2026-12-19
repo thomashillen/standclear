@@ -144,7 +144,14 @@ struct MapShell: View {
                                 .contentShape(.rect)
                         }
                         .accessibilityIdentifier("nearbyButton")
-                        moreMenu.frame(minWidth: 44, minHeight: 44)
+                        Menu {
+                            moreActions
+                        } label: {
+                            Label("More", systemImage: "ellipsis")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("moreButton")
                         if selectedTrip != nil { clearRouteButton }
                     }
                     .labelStyle(.iconOnly)
@@ -344,35 +351,39 @@ struct MapShell: View {
 
     private var moreMenu: some View {
         Menu("More", systemImage: "ellipsis") {
-            Section {
-                Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
-                    presentMorePanel(.directions)
-                }
-                .accessibilityIdentifier("directionsButton")
-                Button("Lines", systemImage: "tram") {
-                    presentMorePanel(.lines)
-                }
-                .accessibilityIdentifier("linesButton")
-                Button("Service alerts", systemImage: "exclamationmark.triangle") {
-                    // Reopening the selected pane preserves its active visit and report.
-                    guard !isWide || expandedPanel != .alerts else { return }
-                    systemAlerts = StationAlertsLoad()
-                    presentMorePanel(.alerts)
-                }
-                .accessibilityIdentifier("serviceAlertsButton")
-            }
-            Section {
-                Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
-                    .accessibilityIdentifier("arrivalStatusButton")
-                Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
-            }
-            Section {
-                Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }
-                    .accessibilityIdentifier("settingsButton")
-                Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
-            }
+            moreActions
         }
         .accessibilityIdentifier("moreButton")
+    }
+
+    @ViewBuilder private var moreActions: some View {
+        Section {
+            Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
+                presentMorePanel(.directions)
+            }
+            .accessibilityIdentifier("directionsButton")
+            Button("Lines", systemImage: "tram") {
+                presentMorePanel(.lines)
+            }
+            .accessibilityIdentifier("linesButton")
+            Button("Service alerts", systemImage: "exclamationmark.triangle") {
+                // Reopening the selected pane preserves its active visit and report.
+                guard !isWide || expandedPanel != .alerts else { return }
+                systemAlerts = StationAlertsLoad()
+                presentMorePanel(.alerts)
+            }
+            .accessibilityIdentifier("serviceAlertsButton")
+        }
+        Section {
+            Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
+                .accessibilityIdentifier("arrivalStatusButton")
+            Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+        }
+        Section {
+            Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }
+                .accessibilityIdentifier("settingsButton")
+            Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
+        }
     }
 
     private func presentMorePanel(_ destination: Panel) {

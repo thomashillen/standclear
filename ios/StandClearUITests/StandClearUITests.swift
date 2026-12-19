@@ -4429,6 +4429,11 @@ final class StandClearUITests: XCTestCase {
                 XCTFail("Expanded visit \(cycle + 1), app \(root.frame), bars \(bars), actions \(frames)")
                 return
             }
+            for control in controls {
+                let visible = control.frame.intersection(root.frame)
+                XCTAssertGreaterThanOrEqual(visible.width, 44, control.identifier)
+                XCTAssertGreaterThanOrEqual(visible.height, 44, control.identifier)
+            }
             let more = app.buttons["moreButton"]
             XCTAssertTrue(more.waitForExistence(timeout: 5))
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

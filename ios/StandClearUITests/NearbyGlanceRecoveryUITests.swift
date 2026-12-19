@@ -16,9 +16,14 @@ final class NearbyGlanceRecoveryUITests: XCTestCase {
         app.launch()
         let consent = app.buttons["glanceUseLocation"]
         XCTAssertTrue(consent.waitForExistence(timeout: 20))
-        consent.tap()
+        guard consent.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+            return XCTFail("The fresh map must expose an interactive location choice")
+        }
+        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        guard allow.waitForExistence(timeout: 10) else {
+            return XCTFail("Expected system consent after the map tap. Choice still visible: \(consent.exists)")
+        }
         allow.tap()
         XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Consent action must yield to location discovery")
 
