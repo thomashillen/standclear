@@ -171,11 +171,11 @@ struct AppleTransitMap: View {
                         span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.014)
                     ))
                 }
-                .onChange(of: stationEndpoints != nil) { wasSelected, isSelected in
+                .onChange(of: StationCameraInput(hasItinerary: stationEndpoints != nil, focusRevision: focusRevision)) { previous, current in
                     // Keep the visible camera on Clear, but release the previous
                     // region request. After rotation, selecting the same itinerary
                     // must send MapKit a fresh fit even if its bounds are equal.
-                    guard wasSelected, !isSelected, destination == nil,
+                    guard current.preservesCamera(after: previous), destination == nil,
                           position.region != nil, let camera = cameraState.camera else { return }
                     position = .camera(camera)
                 }
