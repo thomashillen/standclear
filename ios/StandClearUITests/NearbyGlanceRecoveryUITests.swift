@@ -13,15 +13,14 @@ final class NearbyGlanceRecoveryUITests: XCTestCase {
             XCUIDevice.shared.location = nil
         }
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
-
         app.launch()
-        app.tap()
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        consent.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Consent action must yield to location discovery")
 
         let browse = app.buttons["glanceBrowseStations"]
         XCTAssertTrue(browse.waitForExistence(timeout: 30))

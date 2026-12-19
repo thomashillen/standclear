@@ -95,6 +95,9 @@ struct MapShell: View {
         GeometryReader { geometry in
             // Window geometry, not a device identifier, selects the control region.
             let expanded = geometry.size.width >= 640 && !typeSize.isAccessibilitySize
+            // Keep the map actions available without opening Nearby behind the consent choice.
+            let mapOnly = expanded && expandedPanel == .nearby
+                && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
             NavigationStack {
                 GeometryReader { mapGeometry in
@@ -124,10 +127,38 @@ struct MapShell: View {
                     }
                 }
             }
+            // Keep the map-only actions outside the navigation toolbar so
+            // a dismissed inspector cannot leave a second set on rotation.
+            .overlay(alignment: .bottomTrailing) {
+                if mapOnly {
+                    HStack(spacing: 8) {
+                        Button { showSearch(expanded: true) } label: {
+                            Label("Search", systemImage: "magnifyingglass")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("searchButton")
+                        Button { showNearby(expanded: true) } label: {
+                            Label("Nearby", systemImage: "location")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("nearbyButton")
+                        moreMenu.frame(minWidth: 44, minHeight: 44)
+                        if selectedTrip != nil { clearRouteButton }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .controlSize(.large)
+                    .padding(4)
+                    .glassEffect()
+                    .padding()
+                }
+            }
             // Keep this presenter mounted while its column closes. Removing a
             // permanently-presented inspector also removes its dismissal owner.
             .environment(\.horizontalSizeClass, horizontalSizeClass)
-            .inspector(isPresented: Binding(get: { expanded }, set: { _ in })) {
+            .inspector(isPresented: Binding(get: { expanded && !mapOnly }, set: { _ in })) {
                 panelNavigation(expandedPanel, expanded: true)
                     .interactiveDismissDisabled()
                     .environment(\.expandedTransitPanel, true)

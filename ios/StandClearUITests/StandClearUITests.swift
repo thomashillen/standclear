@@ -83,14 +83,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             lifecycle.close()
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let pending = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Finding nearby stations…")).firstMatch
         if pending.exists {
             captureLocationGlance(in: app, context: "Finding location accessibilityXXXL portrait")
@@ -132,8 +126,16 @@ final class StandClearUITests: XCTestCase {
         }
         let help = app.buttons["glanceLocationOptions"]
         let failed = NSPredicate(format: "exists == true AND label == %@", "Location unavailable")
-        expectation(for: failed, evaluatedWith: help)
-        waitForExpectations(timeout: 30)
+        let failure = XCTNSPredicateExpectation(predicate: failed, object: help)
+        let outcome = XCTWaiter.wait(for: [failure], timeout: 30)
+        guard outcome == .completed else {
+            let fixed = app.descendants(matching: .any)["userLocationDot"].exists
+            let choice = app.buttons["glanceUseLocation"].exists
+            let denied = help.exists && help.label == "Location access is off"
+            XCTFail("Expected Location unavailable. outcome=\(outcome) fix=\(fixed) pending=\(pending.exists) consent=\(choice) denied=\(denied)")
+            captureLocationGlance(in: app, context: "Unexpected location state before Retry")
+            return
+        }
         captureLocationGlance(in: app, context: "Failed location accessibilityXXXL portrait")
         assertLocationGlanceVisible(in: app, accessibilityText: true)
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -1007,13 +1009,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            guard alert.buttons["Allow While Using App"].exists else { return false }
-            alert.buttons["Allow While Using App"].tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let initial = arrivalFeedUpdate(in: app)
         // Permission/status interactions can outlast the initial simulated fix.
         // Seed a fresh measurement and use the normal one-shot request before
@@ -1144,6 +1141,129 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testFreshMapOffersLocationAcrossOrientationsAtLargestText() {
+        checkFreshMapLocationChoice(accessibilityText: true)
+    }
+
+    @MainActor
+    func testFreshMapOffersLocationInCompactAndExpandedLayouts() {
+        checkFreshMapLocationChoice(accessibilityText: false)
+    }
+
+    @MainActor
+    private func checkFreshMapLocationChoice(accessibilityText: Bool) {
+        let app = XCUIApplication()
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.orientation = .portrait
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        app.launchArguments = ["--ui-test-fixture"]
+        if accessibilityText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let consent = app.buttons["glanceUseLocation"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for landscape in [false, true] {
+            if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
+            if accessibilityText {
+                // MapShell keeps the compact toolbar at accessibility sizes in both orientations.
+                let oriented = NSPredicate { _, _ in MainActor.assumeIsolated {
+                    let frame = app.windows.firstMatch.frame
+                    return !frame.isEmpty && (frame.width > frame.height) == landscape && consent.isHittable
+                } }
+                expectation(for: oriented, evaluatedWith: app)
+                waitForExpectations(timeout: 20)
+            } else {
+                waitForLayout(in: app, expanded: landscape, readyControl: "moreButton")
+            }
+            XCTAssertTrue(consent.waitForExistence(timeout: 10))
+            XCTAssertFalse(system.alerts.firstMatch.exists)
+            XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+            XCTAssertTrue(nativeMap(in: app).exists)
+            XCTAssertTrue(app.buttons["searchButton"].isHittable)
+            XCTAssertTrue(consent.isHittable)
+            let visible = consent.frame.intersection(app.windows.firstMatch.frame)
+            XCTAssertGreaterThanOrEqual(visible.width, 44)
+            XCTAssertGreaterThanOrEqual(visible.height, 44)
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            let orientation = landscape ? "landscape" : "portrait"
+            capture.name = "Location choice " + orientation + (accessibilityText ? " largest text" : " default text")
+            capture.lifetime = .keepAlways
+            add(capture)
+
+            if !landscape && !accessibilityText {
+                app.buttons["moreButton"].tap()
+                app.buttons["settingsButton"].tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+                let guidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "On the map, tap “Use my location”")).firstMatch
+                XCTAssertTrue(guidance.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.descendants(matching: .any)["settingsOpenSystemSettings"].exists)
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+                let settingsCapture = XCTAttachment(screenshot: app.screenshot())
+                settingsCapture.name = "Settings before location consent"
+                settingsCapture.lifetime = .keepAlways
+                add(settingsCapture)
+                app.buttons["Done"].tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 5))
+                XCTAssertTrue(consent.waitForExistence(timeout: 10))
+            }
+
+            if !landscape {
+                // A rider may look up a station without making a location decision.
+                app.buttons["searchButton"].tap()
+                XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
+                let field = app.searchFields[unifiedSearchPrompt]
+                guard focusSearchField(field, in: app) else { return }
+                field.typeText("Wall\n")
+                XCTAssertTrue(app.buttons["station-419"].waitForExistence(timeout: 10))
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+                // Active native search replaces the sheet toolbar with Close.
+                let closeSearch = app.navigationBars["Search"].buttons["Close"]
+                if closeSearch.exists {
+                    closeSearch.tap()
+                }
+                let done = app.buttons["Done"]
+                XCTAssertTrue(done.waitForExistence(timeout: 5))
+                done.tap()
+                XCTAssertTrue(app.navigationBars["Search"].waitForNonExistence(timeout: 5))
+                XCTAssertTrue(consent.waitForExistence(timeout: 10))
+                XCTAssertFalse(system.alerts.firstMatch.exists)
+            }
+        }
+        consent.tap()
+        let deny = system.alerts.buttons["Don’t Allow"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        let denied = accessibilityText ? app.buttons["glanceLocationOptions"] : app.staticTexts["Location access is off"].firstMatch
+        XCTAssertTrue(denied.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Denial must leave the map open")
+        XCTAssertFalse(consent.exists)
+        let search = app.buttons["searchButton"]
+        XCTAssertTrue(search.isHittable)
+        search.tap()
+        XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields[unifiedSearchPrompt].waitForExistence(timeout: 5))
+        XCTAssertFalse(system.alerts.firstMatch.exists)
+
+        // Keep the real denial across a cold launch without resetting authorization.
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue(denied.waitForExistence(timeout: 10))
+        XCTAssertFalse(system.alerts.firstMatch.exists)
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        XCTAssertTrue(search.isHittable)
+    }
+
+    @MainActor
     func testNearbyGlanceKeepsMapVisibleForGrantedLocation() {
         let app = XCUIApplication()
         app.terminate()
@@ -1152,18 +1272,27 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            if allow.exists {
-                allow.tap(); return true
-            }
-            return false
-        }
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        XCTAssertTrue(consent.isHittable)
+        XCTAssertGreaterThanOrEqual(consent.frame.height, 44)
+        XCTAssertEqual(consent.label, "Use my location")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        waitForLayout(in: app, expanded: true)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        grantFreshMapLocation(in: app)
         let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
+        XCUIDevice.shared.orientation = .portrait
+        waitForLayout(in: app, expanded: false)
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 10))
         XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(compactArrival.label.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertGreaterThanOrEqual(compactArrival.frame.height, 44, "Compacting the directions must preserve the station tap target")
@@ -1175,6 +1304,33 @@ final class StandClearUITests: XCTestCase {
         mapCapture.name = "Location dot and compact nearby glance"
         mapCapture.lifetime = .keepAlways
         add(mapCapture)
+        XCTAssertFalse(consent.exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
+        let restoredLabel = compactArrival.label
+        XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertTrue(compactArrival.isHittable)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        // Follow the same station and route group across rotation, even if
+        // the order of the glance buttons changes in the wider layout.
+        let restoredArrival = app.buttons[compactArrival.identifier]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForLayout(in: app, expanded: true)
+        XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
+        XCTAssertTrue(restoredArrival.isHittable)
+        XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Northbound"))
+        XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Southbound"))
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertFalse(consent.exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        XCUIDevice.shared.orientation = .portrait
+        waitForLayout(in: app, expanded: false)
+        XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
+        XCTAssertTrue(restoredArrival.isHittable)
         // Select a different station from the closest (Times Square) to prove
         // the compact sheet is driven by the specific glance row tapped.
         let penn = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-128:")).firstMatch
@@ -1282,15 +1438,9 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
         XCTAssertTrue(app.buttons["nearbyButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         app.buttons["nearbyButton"].tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 10))
         // Accessibility text sizes already use the large detent.
@@ -1680,7 +1830,7 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names", "-mapProvider", "Apple Maps"]
         app.launch()
-        activatePermissionPrompt(in: app)
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 20))
         app.buttons["searchButton"].tap()
         let search = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -2011,14 +2161,8 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.833226, longitude: -73.860816))
         defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-express-arrivals"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForLayout(in: app, expanded: true)
@@ -2133,10 +2277,14 @@ final class StandClearUITests: XCTestCase {
         revealPlaceElement(recent, in: list, navigationBar: app.navigationBars["Search"])
         let emptyQuery = field.value as? String
         XCTAssertTrue(recent.label.contains("Favorite"))
-        recent.press(forDuration: 1)
+        // Press the visible center checked by revealPlaceElement. Capture
+        // geometry before the gesture in case it navigates away from Search.
+        let recentFrame = recent.frame
+        let searchFrame = app.navigationBars["Search"].frame
+        recent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
         guard toggle.waitForExistence(timeout: 5) else {
             recordPlaceSelectionFailure(context: "Expanded recent station context menu missing", target: recent)
-            XCTFail("Favorite action absent after long press. Row=\(recent.frame) Search=\(app.navigationBars["Search"].frame)")
+            XCTFail("Favorite action absent after long press. Row=\(recentFrame) Search=\(searchFrame)")
             return
         }
         XCTAssertEqual(toggle.label, "Remove from favorites")
@@ -2276,7 +2424,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-test-fixture"]
         app.launch()
-        activatePermissionPrompt(in: app)
+        XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 20))
         app.buttons["moreButton"].tap()
         app.buttons["linesButton"].tap()
         let line = app.buttons["line-4"]
@@ -2342,9 +2490,6 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = expanded ? .landscapeLeft : .portrait
             app.launchArguments = ["--ui-test-fixture", "--ui-test-express-arrivals"]
             app.launch()
-            if !expanded {
-                activatePermissionPrompt(in: app)
-            }
             waitForLayout(in: app, expanded: expanded)
             app.buttons["searchButton"].tap()
             let search = app.searchFields[unifiedSearchPrompt]
@@ -2581,15 +2726,8 @@ final class StandClearUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.resetAuthorizationStatus(for: .location)
         app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
-        // Nearby can request permission on demand. Compact exercises an actual
-        // denial. Expanded also supports the system waiting for its first fix.
+        denyFreshMapLocation(in: app)
         let nearby = app.buttons["nearbyButton"]
         XCTAssertTrue(nearby.waitForExistence(timeout: 20))
         nearby.tap()
@@ -3174,14 +3312,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         let dot = app.descendants(matching: .any)["userLocationDot"].firstMatch
         XCTAssertTrue(dot.waitForExistence(timeout: 30))
         if expanded {
@@ -3190,8 +3322,7 @@ final class StandClearUITests: XCTestCase {
         }
         let search = app.buttons["searchButton"]
         if expanded {
-            // After rotation the toolbar overlaps a live arrival row. Exercise
-            // the visible button center in the settled landscape window.
+            // Exercise the visible button center in the settled landscape window.
             let window = app.windows.firstMatch
             let bounds = window.frame
             let frame = search.frame
@@ -3606,21 +3737,14 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     func testSearchAndNearbyPresentOneNativeSheet() {
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            if deny.exists {
-                deny.tap(); return true
-            }
-            return false
-        }
         app.terminate()
+        app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-test-fixture"]
         app.launch()
         let search = app.buttons["searchButton"]
         XCTAssertTrue(search.waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         search.tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.searchFields.firstMatch.exists)
@@ -3632,7 +3756,8 @@ final class StandClearUITests: XCTestCase {
         app.buttons["nearbyButton"].tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Search"].exists)
-        XCTAssertTrue(app.staticTexts["Location access is off"].waitForExistence(timeout: 5))
+        let nearbyDenied = app.collectionViews["stationList"].staticTexts["Location access is off"]
+        XCTAssertTrue(nearbyDenied.waitForExistence(timeout: 5))
         let nearby = XCTAttachment(screenshot: app.screenshot())
         nearby.name = "Native nearby denied-permission state"
         nearby.lifetime = .keepAlways
@@ -3640,12 +3765,14 @@ final class StandClearUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(search.exists)
         app.buttons["nearbyButton"].tap()
-        XCTAssertTrue(app.staticTexts["Location access is off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(nearbyDenied.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForLayout(in: app, expanded: true)
-        XCTAssertTrue(app.navigationBars["Nearby arrivals"].exists)
+        XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Dismissed Nearby must stay closed on rotation")
+        app.buttons["nearbyButton"].tap()
+        XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
         app.buttons["searchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Done"].exists, "Wide controls should occupy the right region, not a sheet")
@@ -3761,14 +3888,8 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         app.launchArguments = ["--ui-test-fixture", "-mapProvider", "Apple Maps"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let allow = alert.buttons["Allow While Using App"]
-            guard allow.exists else { return false }
-            allow.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        grantFreshMapLocation(in: app)
         app.buttons["searchButton"].tap()
         let field = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -3826,6 +3947,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Wall")
         selectSearchResult("419", query: "Wall", in: app)
         app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 5))
+        waitForLayout(in: app, expanded: false)
         app.buttons["searchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5), "Explicit dismissal resets the station path")
         XCTAssertEqual(field.value as? String, "Wall")
@@ -3869,21 +3992,14 @@ final class StandClearUITests: XCTestCase {
             return
         }
         defer { lifecycle?.close() }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons[locationGranted ? "Allow While Using App" : "Don’t Allow"]
-            if deny.exists {
-                deny.tap(); return true
-            }
-            return false
-        }
         app.launch()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 15))
-        let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
-        title.tap()
         if locationGranted {
+            grantFreshMapLocation(in: app)
             XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].waitForExistence(timeout: 30),
                           "Location must be available before testing the one-time origin suggestion")
+        } else {
+            denyFreshMapLocation(in: app)
         }
         if expanded {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -4295,9 +4411,24 @@ final class StandClearUITests: XCTestCase {
     func testExpandedMoreMenuActionsSurviveLayoutChanges() {
         let app = launchForMoreMenu()
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        waitForLayout(in: app, expanded: true)
         for cycle in 0 ..< 2 {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitForLayout(in: app, expanded: true)
+            // Inspect all three actions together before resolving a single More.
+            // A stale compact toolbar can otherwise make XCTest abort on isEnabled.
+            guard let root = try? app.snapshot() else {
+                XCTFail("Missing expanded application snapshot on visit \(cycle + 1)")
+                return
+            }
+            let actions = ["searchButton", "nearbyButton", "moreButton"]
+            let buttons = snapshotElements(root).filter { $0.elementType == .button }
+            let controls = buttons.filter { actions.contains($0.identifier) }
+            guard actions.allSatisfy({ id in controls.filter { $0.identifier == id }.count == 1 }) else {
+                let frames = controls.map { "\($0.identifier) \($0.frame)" }
+                let bars = snapshotElements(root).filter { $0.elementType == .toolbar }.map { $0.frame }
+                XCTFail("Expanded visit \(cycle + 1), app \(root.frame), bars \(bars), actions \(frames)")
+                return
+            }
             let more = app.buttons["moreButton"]
             XCTAssertTrue(more.waitForExistence(timeout: 5))
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -4351,8 +4482,10 @@ final class StandClearUITests: XCTestCase {
                 app.buttons["arrivalStatusButton"].tap()
                 XCTAssertTrue(status.waitForExistence(timeout: 5))
                 status.buttons["OK"].tap()
-                XCUIDevice.shared.orientation = .landscapeLeft
-                waitForLayout(in: app, expanded: true)
+                guard status.waitForNonExistence(timeout: 5) else {
+                    XCTFail("Arrival status must dismiss before returning to landscape")
+                    return
+                }
             }
         }
     }
@@ -4460,14 +4593,8 @@ final class StandClearUITests: XCTestCase {
         if accessibilityText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         return app
     }
 
@@ -4902,10 +5029,50 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func grantFreshMapLocation(in app: XCUIApplication) {
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        consent.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 10), "Consent action must yield to location discovery")
+    }
+
+    @MainActor
+    private func denyFreshMapLocation(in app: XCUIApplication) {
+        let consent = app.buttons["glanceUseLocation"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        consent.tap()
+        let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        guard consent.waitForNonExistence(timeout: 10) else {
+            XCTFail("Wait for denial before navigating or rotating")
+            captureLocationGlance(in: app, context: "Consent still visible after denial, system denial button present = \(deny.exists)")
+            return
+        }
+    }
+
+    @MainActor
     private func activatePermissionPrompt(in app: XCUIApplication) {
-        let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
-        XCTAssertTrue(title.waitForExistence(timeout: 20))
-        title.tap()
+        let search = app.buttons["searchButton"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        // Some fixtures relaunch with an existing grant or denial.
+        let consent = app.buttons["glanceUseLocation"]
+        if consent.exists {
+            consent.tap()
+            // The expanded map hides the navigation title. Trigger the monitor
+            // on an inert corner of the map, away from the leading glance.
+            let title = app.navigationBars["StandClear"].staticTexts["StandClear"]
+            if title.exists {
+                title.tap()
+            } else {
+                nativeMap(in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+            }
+        }
     }
 
     @MainActor
@@ -4933,6 +5100,7 @@ final class StandClearUITests: XCTestCase {
                 return control.isHittable
             }
         }
+        print("Waiting for \(readyControl), expanded=\(expanded)")
         expectation(for: ready, evaluatedWith: app)
         waitForExpectations(timeout: 20)
     }

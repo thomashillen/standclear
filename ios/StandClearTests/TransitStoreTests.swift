@@ -7,6 +7,24 @@ import XCTest
 final class TransitStoreTests: XCTestCase {
     private let generatedAt = Date.now.timeIntervalSince1970 * 1000
 
+    func testLocationConsentOnlyFollowsAnExplicitRequest() {
+        typealias Action = LocationStore.Action
+        XCTAssertEqual(Action.next(for: .notDetermined, riderRequested: false), .wait)
+        XCTAssertEqual(Action.next(for: .notDetermined, riderRequested: true), .requestConsent)
+        for requested in [false, true] {
+            XCTAssertEqual(Action.next(for: .denied, riderRequested: requested), .wait)
+            XCTAssertEqual(Action.next(for: .restricted, riderRequested: requested), .wait)
+            XCTAssertEqual(Action.next(for: .authorizedAlways, riderRequested: requested), .requestFix)
+            XCTAssertEqual(Action.next(for: .authorizedWhenInUse, riderRequested: requested), .requestFix)
+        }
+    }
+
+    func testAllowOnceExpiryUsesCurrentSystemStatusWithoutRepeatingConsent() {
+        let statuses: [CLAuthorizationStatus] = [.authorizedWhenInUse, .notDetermined]
+        XCTAssertEqual(statuses.map { LocationStore.Action.next(for: $0, riderRequested: false) },
+                       [.requestFix, .wait])
+    }
+
     func testLocationRequestFailureProvidesCompleteRetryMessage() {
         let location = LocationStore()
         location.locationManager(CLLocationManager(), didFailWithError: NSError(domain: kCLErrorDomain, code: CLError.Code.locationUnknown.rawValue))

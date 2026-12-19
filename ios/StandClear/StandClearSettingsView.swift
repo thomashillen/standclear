@@ -78,7 +78,7 @@ enum SettingsLocationAccess: Equatable {
         case .off:
             "Allow location in iOS Settings to see nearby arrivals on the map. You can still search for stations without sharing your location."
         case .notRequested:
-            "If iOS asks for location access, allow it while using the app to see nearby arrivals. You can also search for a station."
+            "On the map, tap “Use my location” to see nearby arrivals. You can also search for a station without sharing your location."
         case .restricted:
             "Location access is restricted on this device. You can still search for stations."
         case .unknown:
