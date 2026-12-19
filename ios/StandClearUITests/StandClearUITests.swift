@@ -75,7 +75,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.location = nil
-        app.launchArguments = ["--ui-test-fixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-first-fix-unavailable", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         guard let lifecycle = lifecycleProbe(for: app) else { return }
         defer {
             app.terminate()
@@ -145,9 +145,11 @@ final class StandClearUITests: XCTestCase {
         waitForExpectations(timeout: 20)
         captureLocationGlance(in: app, context: "Failed location accessibilityXXXL short landscape")
         assertLocationGlanceVisible(in: app, accessibilityText: true)
+        let reason = "Your location is unavailable. Try again or search for a station."
+        XCTAssertEqual(help.value as? String, reason, "VoiceOver must announce the complete failure before opening help")
         help.tap()
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
-        let message = app.staticTexts["Your location is unavailable. Try again or search for a station."].firstMatch
+        let message = app.collectionViews["stationList"].staticTexts[reason].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 5), "Landscape \(locationHelpObservation(in: app)). Passive help must preserve the complete failure until the rider chooses Retry")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Waiting for your location…")).firstMatch.exists)
         XCUIDevice.shared.orientation = .portrait
@@ -194,9 +196,8 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(mapBounds.contains(frame), "Location recovery must stay inside the exposed map", file: file, line: line)
             XCTAssertTrue(element.isHittable, file: file, line: line)
         }
-        if accessibilityText {
-            XCTAssertGreaterThanOrEqual(recovery.frame.height, 44, file: file, line: line)
-        }
+        XCTAssertGreaterThanOrEqual(recovery.frame.width, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(recovery.frame.height, 44, file: file, line: line)
     }
 
     @MainActor
@@ -482,14 +483,23 @@ final class StandClearUITests: XCTestCase {
         let start = train.frame
         capture("Estimated position caption at reconciliation start")
         step(to: 4)
+        // Sample stage 4 immediately. A single accessibility query can
+        // consume the remaining budget after XCTest's initial polling delay.
+        let deadline = ProcessInfo.processInfo.systemUptime + 8
+        var samples: [String] = []
         let moved = NSPredicate { _, _ in
             MainActor.assumeIsolated {
+                let requested = ProcessInfo.processInfo.systemUptime
+                guard requested < deadline else { return false }
                 let frame = train.frame
-                return hypot(frame.midX - start.midX, frame.midY - start.midY) > 0.5
+                let completed = ProcessInfo.processInfo.systemUptime
+                let delta = hypot(frame.midX - start.midX, frame.midY - start.midY)
+                samples.append("query=\(completed - requested)s delta=\(delta)pt remaining=\(deadline - completed)s")
+                return completed <= deadline && delta > 0.5
             }
         }
-        expectation(for: moved, evaluatedWith: train)
-        waitForExpectations(timeout: 8)
+        let observed = waitForMapObservation(moved, in: app, deadline: deadline)
+        XCTAssertTrue(observed, "Station reconciliation stage 4 expanded=\(expanded) largeText=\(largeText): \(samples)")
         let middle = train.frame
         capture("Estimated position caption during route reconciliation")
         XCTAssertGreaterThan(hypot(middle.midX - start.midX, middle.midY - start.midY), 0.5)
@@ -692,6 +702,10 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.press(.home)
             app.activate()
             XCTAssertTrue(restore.waitForExistence(timeout: 10))
+            // The restore control returns before foreground routing finishes.
+            guard let expectedRoute = route else { return XCTFail("Missing original route") }
+            expectation(for: NSPredicate(format: "value == %@", expectedRoute), evaluatedWith: map)
+            waitForExpectations(timeout: 10)
             XCTAssertEqual(map.value as? String, route)
         }
         // Exercise the transparent part of the plain X label.
@@ -1184,19 +1198,21 @@ final class StandClearUITests: XCTestCase {
         capture.name = "Automatic nearby arrivals with granted location"
         capture.lifetime = .keepAlways
         add(capture)
-        // A double tap toggles detents. Only expand a half-height sheet and
-        // confirm the intended detent before querying the lazy disclosure rows.
+        // A second tap can hit a station as the sheet moves. Expand with
+        // one continuous drag and verify that Nearby still owns the list.
         let grabber = app.buttons["Sheet Grabber"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 5))
         let initialDetent = grabber.value as? String
         if initialDetent == "Half screen" {
-            grabber.doubleTap()
+            dragRouteSheet(in: app, to: 0.12)
         }
         // Nearby has only medium and large. Hosted UIKit announces large as Expanded.
         let largeDetent = NSPredicate(format: "value == %@ OR value == %@", "Expanded", "Full screen")
         let full = XCTNSPredicateExpectation(predicate: largeDetent, object: grabber)
         XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
                        "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
+        XCTAssertTrue(app.navigationBars["Nearby arrivals"].exists, "Expanding Nearby must not open a station")
+        XCTAssertFalse(app.collectionViews["stationArrivalsList"].exists)
         // Scope live-row queries to the list; resolving labels across the map
         // also traverses hundreds of independently updating train annotations.
         let arrivalsList = app.collectionViews["stationList"]
@@ -1349,7 +1365,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(express.label.contains("Pelham Bay Park"))
         express.tap()
         let description = list.staticTexts["Allow extra travel time for express service."]
+        // The expanded description can be below the last visible list row.
+        revealPlaceElement(description, in: list)
         XCTAssertTrue(description.waitForExistence(timeout: 5))
+        revealPlaceElement(express, in: list, downward: false)
         express.tap()
         revealPlaceElement(retry, in: list, downward: false)
         retry.tap()
@@ -1421,27 +1440,27 @@ final class StandClearUITests: XCTestCase {
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         var observation = "no sample"
         let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
-            // Sample both frames in the same presentation during rotation.
+            // Avoid materializing the entire map hierarchy. Bracket the
+            // control sample with window geometry to reject a layout change.
             let start = ProcessInfo.processInfo.systemUptime
-            guard let root = try? app.snapshot() else {
-                observation = "snapshot unavailable"
-                return false
-            }
-            let elements = self.snapshotElements(root)
-            let controls = elements.filter { $0.elementType == .button && $0.identifier == "searchButton" }
-            observation = "search count=\(controls.count), snapshot seconds=\(ProcessInfo.processInfo.systemUptime - start)"
-            guard controls.count == 1, let control = controls.first,
-                  let window = elements.first(where: { $0.elementType == .window }) else { return false }
+            let window = app.windows.firstMatch
+            let controls = app.buttons.matching(identifier: "searchButton")
             let bounds = window.frame
+            let count = controls.count
+            observation = "search count=\(count), query seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            guard count == 1, ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let control = controls.element(boundBy: 0)
             let frame = control.frame
             observation += ", window=\(bounds), search=\(frame)"
             guard !bounds.isNull, !bounds.isInfinite, !frame.isNull, !frame.isInfinite,
                   bounds.width > bounds.height, bounds.height > 0,
                   frame.width > 0, frame.height > 0, bounds.contains(frame),
                   frame.midX > bounds.midX, ProcessInfo.processInfo.systemUptime < deadline else { return false }
-            let hittable = app.buttons["searchButton"].isHittable
-            observation += ", hittable=\(hittable), total seconds=\(ProcessInfo.processInfo.systemUptime - start)"
-            return hittable && ProcessInfo.processInfo.systemUptime <= deadline
+            let hittable = control.isHittable
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let stable = window.frame == bounds && controls.count == 1
+            observation += ", hittable=\(hittable), stable=\(stable), total seconds=\(ProcessInfo.processInfo.systemUptime - start)"
+            return stable && hittable && ProcessInfo.processInfo.systemUptime <= deadline
         } }
         XCTAssertTrue(waitForMapObservation(ready, in: app, deadline: deadline),
                       "Expanded alert toolbar failed to settle: \(observation)")
@@ -3004,7 +3023,8 @@ final class StandClearUITests: XCTestCase {
         unionCapture.name = "Union Square route choice — expanded \(expanded), largest type \(largeType)"
         unionCapture.lifetime = .keepAlways
         add(unionCapture)
-        revealPlaceElement(lexington, in: list)
+        revealPlaceElement(lexington, in: list, navigationBar: app.navigationBars["Directions"],
+                           avoidSheetToolbar: true)
         let instruction = "Change to N/W at Lexington Av/59 St"
         XCTAssertTrue(lexington.label.contains(instruction))
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -3168,7 +3188,24 @@ final class StandClearUITests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
             waitForLayout(in: app, expanded: true)
         }
-        app.buttons["searchButton"].tap()
+        let search = app.buttons["searchButton"]
+        if expanded {
+            // After rotation the toolbar overlaps a live arrival row. Exercise
+            // the visible button center in the settled landscape window.
+            let window = app.windows.firstMatch
+            let bounds = window.frame
+            let frame = search.frame
+            guard search.isHittable, bounds.contains(frame), frame.midX > bounds.midX,
+                  frame.width >= 44, frame.height >= 44 else {
+                return XCTFail("Expanded Search unavailable: \(frame) in \(bounds)")
+            }
+            XCTContext.runActivity(named: "Tap expanded Search center: \(frame) in \(bounds)") { _ in
+                window.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+            }
+        } else {
+            search.tap()
+        }
         let field = app.searchFields[unifiedSearchPrompt]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         guard focusSearchField(field, in: app) else { return }
@@ -3452,6 +3489,7 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
                                     returningToOrigin: Bool = false, navigationBar: XCUIElement? = nil,
+                                    avoidSheetToolbar: Bool = false,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
@@ -3472,6 +3510,17 @@ final class StandClearUITests: XCTestCase {
             }
             for frame in toolbarFrames where frame.intersects(bounds) && frame.minY > top && frame.height < bounds.height {
                 bottom = min(bottom, frame.minY)
+            }
+            // Directions can have a bottom toolbar even when the map
+            // controls are hidden. A tall row can be hittable above it
+            // while XCTest's default center tap lands on the toolbar.
+            if avoidSheetToolbar {
+                for toolbar in app.toolbars.allElementsBoundByIndex {
+                    let frame = toolbar.frame
+                    if frame.intersects(bounds), frame.minY > top, frame.width > bounds.width / 2 {
+                        bottom = min(bottom, frame.minY)
+                    }
+                }
             }
             let keyboard = app.keyboards.firstMatch
             if keyboard.exists {
@@ -4055,8 +4104,14 @@ final class StandClearUITests: XCTestCase {
         if expanded {
             app.navigationBars["Trip details"].buttons.element(boundBy: 0).tap()
         } else {
+            guard waitForCompactMoreAfterDone(in: app) else {
+                return XCTFail("Compact toolbar did not return after clearing the route")
+            }
             app.buttons["moreButton"].tap()
-            app.buttons["directionsButton"].tap()
+            let directions = app.buttons["directionsButton"]
+            XCTAssertTrue(directions.waitForExistence(timeout: 5))
+            XCTAssertTrue(directions.isHittable)
+            directions.tap()
         }
         XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
         // Returning from details preserves scroll position. Start below the
