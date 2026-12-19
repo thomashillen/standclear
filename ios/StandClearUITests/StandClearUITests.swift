@@ -4420,6 +4420,8 @@ final class StandClearUITests: XCTestCase {
                 XCTFail("Missing expanded application snapshot on visit \(cycle + 1)")
                 return
             }
+            XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists,
+                           "Returning to landscape after Done must not restore the dismissed Nearby column")
             let actions = ["searchButton", "nearbyButton", "moreButton"]
             let buttons = snapshotElements(root).filter { $0.elementType == .button }
             let controls = buttons.filter { actions.contains($0.identifier) }

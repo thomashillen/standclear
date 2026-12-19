@@ -99,85 +99,20 @@ struct MapShell: View {
             let mapOnly = expanded && expandedPanel == .nearby
                 && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
-            NavigationStack {
-                GeometryReader { mapGeometry in
-                    map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
-                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
-                        maximumGlanceHeight: mapGeometry.size.height * 0.55)
-                }
-                .navigationTitle("StandClear")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
-                .toolbar {
-                    if !expanded {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            if selectedTrip != nil, !routePanelIsCollapsed {
-                                clearRouteButton
-                            }
-                        }
-                        // MapKit's safe-area inset cannot move the navigation toolbar.
-                        ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
-                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
-                                .accessibilityIdentifier("searchButton")
-                            if !routePanelIsCollapsed { Spacer() }
-                            Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
-                                .accessibilityIdentifier("nearbyButton")
-                            moreMenu
-                        }
-                    }
+            // Keep MapKit mounted across rotation. A dismissed inspector can
+            // restore its previous column when the window widens again.
+            HStack(spacing: 0) {
+                mapNavigation(expanded: expanded, mapOnly: mapOnly, bottomInset: geometry.safeAreaInsets.bottom)
+                    .frame(maxWidth: .infinity)
+                if expanded && !mapOnly {
+                    panelNavigation(expandedPanel, expanded: true)
+                        .environment(\.expandedTransitPanel, true)
+                        .environment(\.expandedTransitToolbar, expandedToolbar)
+                        .id(expandedPanel)
+                        .id(stationVisit)
+                        .frame(width: controlWidth)
                 }
             }
-            // Keep the map-only actions outside the navigation toolbar so
-            // a dismissed inspector cannot leave a second set on rotation.
-            .overlay(alignment: .bottomTrailing) {
-                if mapOnly {
-                    HStack(spacing: 8) {
-                        Button { showSearch(expanded: true) } label: {
-                            Label("Search", systemImage: "magnifyingglass")
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(.rect)
-                        }
-                        .accessibilityIdentifier("searchButton")
-                        Button { showNearby(expanded: true) } label: {
-                            Label("Nearby", systemImage: "location")
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(.rect)
-                        }
-                        .accessibilityIdentifier("nearbyButton")
-                        Menu {
-                            moreActions
-                        } label: {
-                            Label("More", systemImage: "ellipsis")
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(.rect)
-                        }
-                        .accessibilityIdentifier("moreButton")
-                        if selectedTrip != nil { clearRouteButton }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .controlSize(.large)
-                    .padding(4)
-                    .glassEffect()
-                    .padding()
-                }
-            }
-            // Keep this presenter mounted while its column closes. Removing a
-            // permanently-presented inspector also removes its dismissal owner.
-            .environment(\.horizontalSizeClass, horizontalSizeClass)
-            .inspector(isPresented: Binding(get: { expanded && !mapOnly }, set: { _ in })) {
-                panelNavigation(expandedPanel, expanded: true)
-                    .interactiveDismissDisabled()
-                    .environment(\.expandedTransitPanel, true)
-                    .environment(\.expandedTransitToolbar, expandedToolbar)
-                    .environment(\.horizontalSizeClass, horizontalSizeClass)
-                    .id(expandedPanel)
-                    .id(stationVisit)
-                    .inspectorColumnWidth(controlWidth)
-            }
-            // Scope column presentation to its host; map and inspector content
-            // retain the actual system trait. Compact sheets remain separate.
-            .environment(\.horizontalSizeClass, .regular)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
             .onChange(of: expanded) { _, isExpanded in
                 // The old searchable navigation region is about to disappear.
@@ -322,6 +257,72 @@ struct MapShell: View {
             guard scenePhase == .active else { location.stop(); store.stop(); return }
             location.start()
             await store.run()
+        }
+    }
+
+    private func mapNavigation(expanded: Bool, mapOnly: Bool, bottomInset: CGFloat) -> some View {
+        NavigationStack {
+            GeometryReader { mapGeometry in
+                map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
+                    coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + bottomInset + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
+                    maximumGlanceHeight: mapGeometry.size.height * 0.55)
+            }
+            .navigationTitle("StandClear")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
+            .toolbar {
+                if !expanded {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if selectedTrip != nil, !routePanelIsCollapsed {
+                            clearRouteButton
+                        }
+                    }
+                    // MapKit's safe-area inset cannot move the navigation toolbar.
+                    ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
+                        Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
+                            .accessibilityIdentifier("searchButton")
+                        if !routePanelIsCollapsed { Spacer() }
+                        Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
+                            .accessibilityIdentifier("nearbyButton")
+                        moreMenu
+                    }
+                }
+            }
+        }
+        // Keep the map-only actions outside the navigation toolbar so
+        // the trailing column can own them while it is visible.
+        .overlay(alignment: .bottomTrailing) {
+            if mapOnly {
+                HStack(spacing: 8) {
+                    Button { showSearch(expanded: true) } label: {
+                        Label("Search", systemImage: "magnifyingglass")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("searchButton")
+                    Button { showNearby(expanded: true) } label: {
+                        Label("Nearby", systemImage: "location")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("nearbyButton")
+                    Menu {
+                        moreActions
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("moreButton")
+                    if selectedTrip != nil { clearRouteButton }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .controlSize(.large)
+                .padding(4)
+                .glassEffect()
+                .padding()
+            }
         }
     }
 
