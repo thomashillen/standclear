@@ -778,8 +778,9 @@ struct PlacePreview: View {
                         // A new feed can redraw the card between scheduled ticks.
                         // Compare its timestamps to the time of this render.
                         let now = Date.now
-                        let departures = TripPlanner.departures(for: leg, stations: store.stations, snapshot: store.snapshot,
+                        let options = TripPlanner.boardingOptions(for: leg, stations: store.stations, snapshot: store.snapshot,
                                                                 now: now, feedUnavailable: store.feedError)
+                        let departures = options.departures
                         VStack(alignment: .leading, spacing: 2) {
                             if let departure = departures.first, let countdown = departure.countdown(at: now) {
                                 let service = TransitRouteIdentity(departure.routeId).spokenName
@@ -796,7 +797,7 @@ struct PlacePreview: View {
                                     }
                                 }
                             } else {
-                                Text("Boarding prediction unavailable.").foregroundStyle(.secondary)
+                                Text(options.guidance(for: alighting) ?? "Boarding prediction unavailable.").foregroundStyle(.secondary)
                             }
                         }
                         .accessibilityElement(children: .combine)
