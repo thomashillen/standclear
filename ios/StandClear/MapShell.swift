@@ -109,24 +109,50 @@ struct MapShell: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
-                    // Keep one map toolbar identity across rotation. Only the
-                    // inspector owns controls while its column is presented.
-                    if !expanded || mapOnly {
+                    if !expanded {
                         ToolbarItem(placement: .topBarTrailing) {
                             if selectedTrip != nil, !routePanelIsCollapsed {
                                 clearRouteButton
                             }
                         }
+                        // MapKit's safe-area inset cannot move the navigation toolbar.
                         ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
-                            if mapOnly { Spacer() }
-                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: expanded) }
+                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
                                 .accessibilityIdentifier("searchButton")
-                            if !mapOnly && !routePanelIsCollapsed { Spacer() }
-                            Button("Nearby", systemImage: "location") { showNearby(expanded: expanded) }
+                            if !routePanelIsCollapsed { Spacer() }
+                            Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
                                 .accessibilityIdentifier("nearbyButton")
                             moreMenu
                         }
                     }
+                }
+            }
+            // Keep the map-only actions outside the navigation toolbar so
+            // a dismissed inspector cannot leave a second set on rotation.
+            .overlay(alignment: .bottomTrailing) {
+                if mapOnly {
+                    HStack(spacing: 8) {
+                        Button { showSearch(expanded: true) } label: {
+                            Label("Search", systemImage: "magnifyingglass")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("searchButton")
+                        Button { showNearby(expanded: true) } label: {
+                            Label("Nearby", systemImage: "location")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("nearbyButton")
+                        moreMenu.frame(minWidth: 44, minHeight: 44)
+                        if selectedTrip != nil { clearRouteButton }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .controlSize(.large)
+                    .padding(4)
+                    .glassEffect()
+                    .padding()
                 }
             }
             // Keep this presenter mounted while its column closes. Removing a

@@ -1221,7 +1221,14 @@ final class StandClearUITests: XCTestCase {
                 field.typeText("Wall\n")
                 XCTAssertTrue(app.buttons["station-419"].waitForExistence(timeout: 10))
                 XCTAssertFalse(system.alerts.firstMatch.exists)
-                app.buttons["Done"].tap()
+                // Active native search replaces the sheet toolbar with Close.
+                let closeSearch = app.navigationBars["Search"].buttons["Close"]
+                if closeSearch.exists {
+                    closeSearch.tap()
+                }
+                let done = app.buttons["Done"]
+                XCTAssertTrue(done.waitForExistence(timeout: 5))
+                done.tap()
                 XCTAssertTrue(app.navigationBars["Search"].waitForNonExistence(timeout: 5))
                 XCTAssertTrue(consent.waitForExistence(timeout: 10))
                 XCTAssertFalse(system.alerts.firstMatch.exists)
@@ -1230,7 +1237,9 @@ final class StandClearUITests: XCTestCase {
         consent.tap()
         let deny = system.alerts.buttons["Don’t Allow"]
         XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
         deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         let denied = accessibilityText ? app.buttons["glanceLocationOptions"] : app.staticTexts["Location access is off"].firstMatch
         XCTAssertTrue(denied.waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Denial must leave the map open")
@@ -2268,10 +2277,14 @@ final class StandClearUITests: XCTestCase {
         revealPlaceElement(recent, in: list, navigationBar: app.navigationBars["Search"])
         let emptyQuery = field.value as? String
         XCTAssertTrue(recent.label.contains("Favorite"))
-        recent.press(forDuration: 1)
+        // Press the visible center checked by revealPlaceElement. Capture
+        // geometry before the gesture in case it navigates away from Search.
+        let recentFrame = recent.frame
+        let searchFrame = app.navigationBars["Search"].frame
+        recent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
         guard toggle.waitForExistence(timeout: 5) else {
             recordPlaceSelectionFailure(context: "Expanded recent station context menu missing", target: recent)
-            XCTFail("Favorite action absent after long press. Row=\(recent.frame) Search=\(app.navigationBars["Search"].frame)")
+            XCTFail("Favorite action absent after long press. Row=\(recentFrame) Search=\(searchFrame)")
             return
         }
         XCTAssertEqual(toggle.label, "Remove from favorites")
@@ -3309,8 +3322,7 @@ final class StandClearUITests: XCTestCase {
         }
         let search = app.buttons["searchButton"]
         if expanded {
-            // After rotation the toolbar overlaps a live arrival row. Exercise
-            // the visible button center in the settled landscape window.
+            // Exercise the visible button center in the settled landscape window.
             let window = app.windows.firstMatch
             let bounds = window.frame
             let frame = search.frame
@@ -5034,7 +5046,9 @@ final class StandClearUITests: XCTestCase {
         consent.tap()
         let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
         XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
         deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         guard consent.waitForNonExistence(timeout: 10) else {
             XCTFail("Wait for denial before navigating or rotating")
             captureLocationGlance(in: app, context: "Consent still visible after denial, system denial button present = \(deny.exists)")
