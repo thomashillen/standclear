@@ -2174,6 +2174,8 @@ final class StandClearUITests: XCTestCase {
         let field = app.searchFields[unifiedSearchPrompt]
         guard focusSearchField(field, in: app) else { return }
         field.typeText("Wall\n")
+        XCTAssertTrue(app.buttons["station-230"].waitForExistence(timeout: 5),
+                      "Both Wall St stations must be available before saving the 4 station")
         selectSearchResult("419", query: "Wall", in: app)
         let detail = app.navigationBars["Wall St"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
@@ -2212,6 +2214,9 @@ final class StandClearUITests: XCTestCase {
         add(shortcutCapture)
         shortcut.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let arrivals = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Home must open the saved 4 station after relaunch")
         XCTAssertTrue(app.buttons["directionsHere"].exists)
         anchors.tap()
         app.buttons["Remove Home"].tap()
@@ -2240,6 +2245,8 @@ final class StandClearUITests: XCTestCase {
         add(capture)
         favorite.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Nearby must open the same station after removing Home")
         anchors.tap()
         XCTAssertEqual(toggle.label, "Remove from favorites")
         toggle.tap()
