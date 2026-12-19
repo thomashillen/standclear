@@ -493,7 +493,16 @@ final class StandClearUITests: XCTestCase {
             MainActor.assumeIsolated {
                 let requested = ProcessInfo.processInfo.systemUptime
                 guard requested < deadline else { return false }
-                let frame = train.frame
+                // Reuse the map snapshot path so a live firstMatch lookup
+                // cannot spend the entire observation window resolving a frame.
+                guard let snapshot = self.geometrySnapshot(in: app, observations: &samples) else { return false }
+                let matches = snapshot.descendants.filter { $0.label == "Route 1 train. Estimated position." }
+                guard matches.count == 1, let frame = matches.first?.frame,
+                      frame.midX.isFinite, frame.midY.isFinite, frame.width.isFinite, frame.height.isFinite,
+                      frame.width > 0, frame.height > 0 else {
+                    samples.append("Stage 4 Route 1 frames=\(matches.map(\.frame))")
+                    return false
+                }
                 let completed = ProcessInfo.processInfo.systemUptime
                 let delta = hypot(frame.midX - start.midX, frame.midY - start.midY)
                 samples.append("query=\(completed - requested)s delta=\(delta)pt remaining=\(deadline - completed)s")
