@@ -17,11 +17,30 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         let row = try XCTUnwrap(rows.first)
         XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["first", "second"])
         XCTAssertNil(row.southService)
+        let interrupted = try XCTUnwrap(project([station("one")], arrivals: [
+            first, train("branch", 300, "other"), second,
+        ]).first?.northService)
+        XCTAssertTrue(interrupted.later.isEmpty, "Do not skip a different branch to find a matching later train")
         for other in [train("branch", 300, "other"), train("unknown", 300, nil),
                       train("express", 300, "end", route: "6X"), train("late", 2701, "end")] {
             let group = try XCTUnwrap(project([station("one")], arrivals: [first, other]).first?.northService)
             XCTAssertTrue(group.later.isEmpty)
         }
+    }
+
+    func testFollowingTrainsStayWithTheirOwnDirectionAndPlatform() throws {
+        let stop = station("one")
+        let complex = Station(id: stop.id, stop: stop.stop, stopIDs: ["one", "two"], routes: stop.routes)
+        func train(_ id: String, _ seconds: Double, _ direction: String, _ platform: String) -> Arrival {
+            Arrival(routeId: "6", stopId: platform, direction: direction, eta: now.timeIntervalSince1970 + seconds,
+                    tripId: id, destStopId: "end")
+        }
+        let row = try XCTUnwrap(project([complex], arrivals: [
+            train("s1", 90, "S", "one"), train("n1", 120, "N", "one"),
+            train("s2", 180, "S", "one"), train("n2", 240, "N", "two"),
+        ]).first)
+        XCTAssertEqual(row.southService?.arrivals.map(\.tripId), ["s1", "s2"])
+        XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["n1"])
     }
 
     func testUnknownExpressSuffixCannotBorrowBaseServicePrediction() throws {
