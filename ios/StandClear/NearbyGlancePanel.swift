@@ -110,7 +110,25 @@ struct NearbyGlancePanel: View {
     }
 
     @ViewBuilder private var locationState: some View {
-        if location.status == .denied || location.status == .restricted {
+        if location.status == .notDetermined {
+            Button(action: location.useMyLocation) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Use my location").font(.subheadline.weight(.semibold))
+                    Text("See nearby train arrivals").font(.caption).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Use my location")
+            .accessibilityHint("Show nearby train arrivals on the map")
+            .accessibilityIdentifier("glanceUseLocation")
+        } else if location.status == .restricted {
+            Text("Location access is restricted. Search for a station instead.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if location.status == .denied {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location access is off", hint: "Show location help and Open Settings in Nearby arrivals")
             } else {
