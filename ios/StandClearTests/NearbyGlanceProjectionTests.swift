@@ -6,10 +6,19 @@ final class NearbyGlanceProjectionTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let coordinate = CLLocationCoordinate2D(latitude: 40.75, longitude: -73.99)
 
-    func testSpokenCountdownDistinguishesImminentAndFollowingDepartures() {
-        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("<1 min"), "less than a minute")
-        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("1 min"), "1 minute")
-        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("11 min"), "11 minutes")
+    func testGlanceCountdownKeepsVisibleAndSpokenDeparturesInSync() throws {
+        let service = NearbyArrivalGroup(first: arrival("next", seconds: 60),
+                                         later: [arrival("following", seconds: 630)])
+        let initial = try XCTUnwrap(GlanceCountdown(service: service, now: now))
+        XCTAssertEqual(initial.compact, "1m, 11m")
+        XCTAssertEqual(initial.spoken, "1 minute, then in 11 minutes")
+        let imminent = try XCTUnwrap(GlanceCountdown(service: service, now: now.addingTimeInterval(31)))
+        XCTAssertEqual(imminent.compact, "<1m, 10m")
+        XCTAssertEqual(imminent.spoken, "less than a minute, then in 10 minutes")
+        XCTAssertNil(GlanceCountdown(service: service, now: now.addingTimeInterval(61)))
+        let single = try XCTUnwrap(GlanceCountdown(service: NearbyArrivalGroup(first: service.first), now: now))
+        XCTAssertEqual(single.compact, "1m")
+        XCTAssertEqual(single.spoken, "1 minute")
     }
 
     func testFollowingTrainRequiresSameReportedServiceAndDistinctTrip() throws {

@@ -1,6 +1,27 @@
 import CoreLocation
 import Foundation
 
+struct GlanceCountdown {
+    let compact: String
+    let spoken: String
+
+    init?(service: NearbyArrivalGroup, now: Date) {
+        guard let first = service.first.countdown(at: now) else { return nil }
+        let following = service.later.first?.countdown(at: now)
+        compact = [first, following].compactMap { $0?.replacingOccurrences(of: " min", with: "m") }
+            .joined(separator: ", ")
+        spoken = Self.spokenCountdown(first) + (following.map { ", then in \(Self.spokenCountdown($0))" } ?? "")
+    }
+
+    private static func spokenCountdown(_ countdown: String) -> String {
+        switch countdown {
+        case "<1 min": "less than a minute"
+        case "1 min": "1 minute"
+        default: countdown.replacingOccurrences(of: " min", with: " minutes")
+        }
+    }
+}
+
 struct NearbyGlanceRow: Identifiable {
     let station: Station
     let color: String
