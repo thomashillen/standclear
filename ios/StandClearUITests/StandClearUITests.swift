@@ -2501,6 +2501,71 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts() {
+        checkLineBrowserRows(accessibilityText: true)
+    }
+
+    @MainActor
+    func testLineBrowserRowsMoveFromSheetToExpandedPanel() {
+        checkLineBrowserRows(accessibilityText: false)
+    }
+
+    @MainActor
+    private func checkLineBrowserRows(accessibilityText: Bool) {
+        let app = launchForMoreMenu(accessibilityText: accessibilityText)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["moreButton"].tap()
+        app.buttons["linesButton"].tap()
+
+        let list = app.collectionViews["lineList"]
+        let line = app.buttons["line-4"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        // At the largest size the preceding 1 line can fill the visible sheet.
+        revealPlaceElement(line, in: list, navigationBar: app.navigationBars["Lines"])
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertEqual(line.label, "4 line")
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        let compactEndpoints = line.value as? String
+        XCTAssertEqual(compactEndpoints, "59 St to Wall St",
+                       "The 4 line must announce both fixture endpoints in order")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(line.frame),
+                      "The adaptive line row must stay within the compact cover")
+        let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compact.name = accessibilityText ? "Compact Lines rows at accessibility XXXL" : "Compact Lines rows at default text"
+        compact.lifetime = .keepAlways
+        add(compact)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // Accessibility sizes keep the sheet even in landscape. Only the
+        // default-size panel has its own trailing map toolbar.
+        waitForLayout(in: app, expanded: true, readyControl: accessibilityText ? "Done" : "moreButton")
+        XCTAssertEqual(app.buttons["Done"].exists, accessibilityText)
+        if !accessibilityText {
+            XCTAssertGreaterThan(list.frame.midX, app.windows.firstMatch.frame.midX)
+        }
+        XCTAssertTrue(app.navigationBars["Lines"].exists)
+        revealPlaceElement(line, in: list, navigationBar: app.navigationBars["Lines"])
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44)
+        XCTAssertTrue(line.isHittable)
+        XCTAssertTrue(list.frame.intersects(line.frame))
+        let viewport = list.frame
+        let row = line.frame
+        XCTAssertGreaterThanOrEqual(row.minX, viewport.minX)
+        XCTAssertLessThanOrEqual(row.maxX, viewport.maxX)
+        XCTAssertEqual(line.label, "4 line")
+        XCTAssertEqual(line.value as? String, compactEndpoints, "Rotation must preserve both line endpoints")
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = accessibilityText ? "Landscape Lines sheet at accessibility XXXL" : "Expanded Lines panel at default text"
+        landscape.lifetime = .keepAlways
+        add(landscape)
+
+        line.tap()
+        XCTAssertTrue(app.navigationBars["4 line"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.collectionViews["lineStationList"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testStationShowsExpressOnlyServiceAdvisory() {
         let app = XCUIApplication()
         defer { XCUIDevice.shared.orientation = .portrait }

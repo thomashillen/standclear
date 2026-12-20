@@ -814,19 +814,9 @@ struct LineBrowser<StationDetail: View>: View {
             }
             ForEach(store.lines) { line in
                 NavigationLink(value: LineDestination.route(line.routeId)) {
-                    HStack {
-                        RouteBadge(routeID: line.routeId, color: line.color)
-                        VStack(alignment: .leading) {
-                            Text("\(RouteBadge.displayID(line.routeId)) line")
-                            if let first = line.stops.first, let last = line.stops.last {
-                                Text("\(first.name) – \(last.name)")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .frame(minHeight: 44)
+                    LineBrowserRow(line: line)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(TransitRouteIdentity(line.routeId).spokenName) line")
+                    .accessibilityLabel(TransitRouteIdentity(line.routeId).lineTitle)
                     .accessibilityValue([line.stops.first?.name, line.stops.last?.name].compactMap(\.self).joined(separator: " to "))
                     .accessibilityHint("Browse stations on this route")
                 }
@@ -874,6 +864,55 @@ struct LineBrowser<StationDetail: View>: View {
         } else {
             ContentUnavailableView("Line unavailable", systemImage: "tram",
                                    description: Text("This line is no longer in the subway data."))
+        }
+    }
+}
+
+private struct LineBrowserRow: View {
+    let line: SubwayLine
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                badge
+                labels
+            }
+            .fixedSize(horizontal: true, vertical: false)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    badge
+                    title
+                }
+                endpoints
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    private var badge: some View {
+        RouteBadge(routeID: line.routeId, color: line.color)
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            title
+            endpoints
+        }
+    }
+
+    private var title: some View {
+        Text(TransitRouteIdentity(line.routeId).lineTitle)
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var endpoints: some View {
+        if let first = line.stops.first, let last = line.stops.last {
+            Text("\(first.name) – \(last.name)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -937,7 +976,7 @@ private struct LineStations: View {
             .listStyle(.plain)
             .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
-            .navigationTitle("\(RouteBadge.displayID(line.routeId)) line")
+            .navigationTitle(TransitRouteIdentity(line.routeId).lineTitle)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("lineStationList")
         }
