@@ -41,8 +41,18 @@ final class StandClearUITests: XCTestCase {
 
         let recovery = accessibilityText ? app.buttons["glanceLocationOptions"] : app.buttons["nearbyButton"]
         XCTAssertTrue(recovery.isHittable)
-        recovery.tap()
-        XCTAssertTrue(app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5))
+        if accessibilityText {
+            recovery.tap()
+        } else {
+            XCTAssertGreaterThanOrEqual(recovery.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(recovery.frame.height, 44)
+            recovery.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        guard app.navigationBars["Nearby arrivals"].waitForExistence(timeout: 5) else {
+            captureLocationGlance(in: app, context: "Denied \(text) after recovery tap")
+            XCTFail("One tap must open Nearby arrivals")
+            return
+        }
         let nearbyList = app.collectionViews["stationList"]
         XCTAssertTrue(nearbyList.staticTexts["Location access is off"].firstMatch.waitForExistence(timeout: 5))
         let settings = nearbyList.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Open Settings")).firstMatch
@@ -1929,7 +1939,7 @@ final class StandClearUITests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: appOrigin.withOffset(CGVector(
                     dx: gestureFrame.midX,
                     dy: gestureFrame.minY + gestureFrame.height * end
-                )))
+                )), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         func isVisible(_ element: XCUIElement) -> Bool {
             guard element.exists else { return false }
@@ -4254,19 +4264,8 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     func testClearedStationRouteStaysClearedAcrossLayoutsAndCanBeReselected() {
-        let app = XCUIApplication()
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
+        let app = launchForMoreMenu(arguments: ["--ui-test-noguchi"])
         defer { XCUIDevice.shared.orientation = .portrait }
-        app.resetAuthorizationStatus(for: .location)
-        app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            guard alert.buttons["Don’t Allow"].exists else { return false }
-            alert.buttons["Don’t Allow"].tap()
-            return true
-        }
-        app.launch()
-        activatePermissionPrompt(in: app)
         XCUIDevice.shared.orientation = .landscapeLeft
         waitForLayout(in: app, expanded: true)
         app.buttons["moreButton"].tap()
