@@ -51,7 +51,16 @@ enum NearbyGlanceProjection {
                 // next departure if its platform, route and destination agree.
                 func service(_ direction: String) -> NearbyArrivalGroup? {
                     let pair = matching.lazy.filter { $0.direction == direction }.prefix(2)
-                    return NearbyArrivalGroup.groups(Array(pair)).first
+                    guard var service = NearbyArrivalGroup.groups(Array(pair)).first else { return nil }
+                    if let following = service.later.first {
+                        // A missing or repeated trip ID cannot establish a second train.
+                        let firstID = service.first.tripId.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let nextID = following.tripId.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if firstID.isEmpty || nextID.isEmpty || firstID == nextID {
+                            service.later.removeAll()
+                        }
+                    }
+                    return service
                 }
                 result.append(NearbyGlanceRow(station: station, color: color, routes: routes, meters: meters,
                                               northService: service("N"), southService: service("S")))

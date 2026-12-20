@@ -23,6 +23,13 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         let row = try XCTUnwrap(rows.first)
         XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["first", "second"])
         XCTAssertNil(row.southService)
+        for (leading, trailing) in [("", "middle"), ("first", "  "), ("first", " first ")] {
+            let service = try XCTUnwrap(project([station("one")], arrivals: [
+                train(leading, 150, "end"), train(trailing, 300, "end"), second,
+            ]).first?.northService)
+            XCTAssertEqual(service.first.tripId, leading)
+            XCTAssertTrue(service.later.isEmpty, "An ambiguous trip must not imply another train")
+        }
         let interrupted = try XCTUnwrap(project([station("one")], arrivals: [
             first, train("branch", 300, "other"), second,
         ]).first?.northService)
