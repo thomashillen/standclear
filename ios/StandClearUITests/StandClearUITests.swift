@@ -5120,10 +5120,32 @@ final class StandClearUITests: XCTestCase {
     private func denyFreshMapLocation(in app: XCUIApplication) {
         let consent = app.buttons["glanceUseLocation"]
         XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        // A failed SpringBoard query can leave the prompt over the next
+        // test's fresh launch. Only clean up this app's location prompt.
+        addTeardownBlock {
+            await MainActor.run {
+                let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts
+                let prompt = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS[c] %@", "StandClear", "location")
+                let location = alerts.matching(prompt).firstMatch
+                if location.exists, location.buttons["Don’t Allow"].exists {
+                    location.buttons["Don’t Allow"].tap()
+                }
+            }
+        }
         consent.tap()
         let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
-        XCTAssertTrue(deny.waitForExistence(timeout: 10))
-        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        guard deny.waitForExistence(timeout: 10) else {
+            return XCTFail("Expected the system location prompt after tapping Use my location")
+        }
+        // SpringBoard can expose a button before it has an activation point.
+        // Check the snapshot bounds before asking XCTest for a hit test.
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            guard let frame = try? deny.snapshot().frame, !frame.isEmpty, !frame.isInfinite,
+                  frame.midX.isFinite, frame.midY.isFinite else { return false }
+            return deny.isHittable
+        } }
+        expectation(for: ready, evaluatedWith: deny)
+        waitForExpectations(timeout: 10)
         deny.tap()
         XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         guard consent.waitForNonExistence(timeout: 10) else {
