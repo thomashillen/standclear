@@ -6,6 +6,12 @@ final class NearbyGlanceProjectionTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let coordinate = CLLocationCoordinate2D(latitude: 40.75, longitude: -73.99)
 
+    func testSpokenCountdownDistinguishesImminentAndFollowingDepartures() {
+        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("<1 min"), "less than a minute")
+        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("1 min"), "1 minute")
+        XCTAssertEqual(NearbyGlanceLayout.spokenCountdown("11 min"), "11 minutes")
+    }
+
     func testFollowingTrainRequiresSameReportedServiceAndDistinctTrip() throws {
         func train(_ id: String, _ seconds: Double, _ destination: String?, route: String = "6") -> Arrival {
             Arrival(routeId: route, stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + seconds,

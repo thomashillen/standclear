@@ -2,6 +2,14 @@ import SwiftUI
 
 enum NearbyGlanceLayout {
     static let minimumActionHeight: CGFloat = 44
+
+    static func spokenCountdown(_ countdown: String) -> String {
+        switch countdown {
+        case "<1 min": "less than a minute"
+        case "1 min": "1 minute"
+        default: countdown.replacingOccurrences(of: " min", with: " minutes")
+        }
+    }
 }
 
 /// A single native glass surface for the web's station/service glance grouping.
@@ -186,8 +194,10 @@ struct NearbyGlancePanel: View {
     private func prediction(_ service: NearbyArrivalGroup?, routes: [String], color: String, direction: String, symbol: String, now: Date) -> some View {
         let arrival = service?.first
         let following = service?.later.first?.countdown(at: now)
-        let times = [arrival?.countdown(at: now), following].compactMap { $0 }
-        let spokenFollowUp = following.map { ", then in \($0)" } ?? ""
+        let first = arrival?.countdown(at: now)
+        let times = [first, following].compactMap { $0 }
+        let spokenFirst = first.map(NearbyGlanceLayout.spokenCountdown) ?? "unavailable"
+        let spokenFollowUp = following.map { ", then in \(NearbyGlanceLayout.spokenCountdown($0))" } ?? ""
         return HStack(spacing: 3) {
             if let arrival {
                 RouteBadge(routeID: arrival.routeId, color: color)
@@ -210,7 +220,7 @@ struct NearbyGlancePanel: View {
         .foregroundStyle(.primary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(arrival.map {
-            "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \($0.countdown(at: now) ?? "unavailable")\(spokenFollowUp)"
+            "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \(spokenFirst)\(spokenFollowUp)"
         } ?? "\(direction), routes \(routes.map(RouteBadge.displayID).joined(separator: ", ")), prediction unavailable")
     }
 }
