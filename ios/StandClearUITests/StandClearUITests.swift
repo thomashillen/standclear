@@ -2343,19 +2343,7 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     func testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation() {
-        let app = XCUIApplication()
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.resetAuthorizationStatus(for: .location)
-        app.launchArguments = ["--ui-test-fixture", "--ui-test-duplicate-station-names"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
-        app.launch()
-        activatePermissionPrompt(in: app)
+        let app = launchForMoreMenu(arguments: ["--ui-test-duplicate-station-names"])
         app.buttons["searchButton"].tap()
         let field = app.searchFields[unifiedSearchPrompt]
         guard focusSearchField(field, in: app) else { return }
