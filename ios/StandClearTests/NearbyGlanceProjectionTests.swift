@@ -71,6 +71,29 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         XCTAssertNil(stale.northService)
     }
 
+    func testRefreshDropsDivertedTrainAndWithholdsBothTimesDuringFeedFailure() throws {
+        func row(destination: String, unavailable: Bool = false) throws -> NearbyGlanceRow {
+            let arrivals = [
+                Arrival(routeId: "A", stopId: "A38S", direction: "S", eta: now.timeIntervalSince1970 + 120,
+                        tripId: "first", destStopId: "H11"),
+                Arrival(routeId: "A", stopId: "A38S", direction: "S", eta: now.timeIntervalSince1970 + 300,
+                        tripId: "second", destStopId: destination),
+            ]
+            return try XCTUnwrap(NearbyGlanceProjection.rows(
+                stations: [station("A38S", routes: ["A"])], lines: [line("A")], snapshot: snapshot(arrivals),
+                coordinate: coordinate, now: now, feedUnavailable: unavailable
+            ).first)
+        }
+        let original = try row(destination: "H11")
+        let diverted = try row(destination: "A65")
+        let offline = try row(destination: "H11", unavailable: true)
+        XCTAssertEqual(original.id, diverted.id)
+        XCTAssertEqual(original.id, offline.id)
+        XCTAssertEqual(original.southService?.arrivals.map(\.tripId), ["first", "second"])
+        XCTAssertEqual(diverted.southService?.arrivals.map(\.tripId), ["first"])
+        XCTAssertNil(offline.southService)
+    }
+
     func testFollowingTrainsStayWithTheirOwnDirectionAndPlatform() throws {
         let stop = station("one")
         let complex = Station(id: stop.id, stop: stop.stop, stopIDs: ["one", "two"], routes: stop.routes)
