@@ -181,11 +181,11 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews["stationList"].buttons["station-127"].waitForExistence(timeout: 30))
         XCTAssertFalse(message.exists)
         app.buttons["Done"].tap()
-        let glance = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        let glance = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-127:")).firstMatch
         XCTAssertTrue(glance.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         XCTAssertFalse(help.exists)
-        XCTAssertTrue(glance.label.contains("then in"))
+        assertTimesSquarePredictions(glance.label)
         XCTAssertGreaterThanOrEqual(glance.frame.height, 44)
         captureLocationGlance(in: app, context: "Fresh fix restores accessibilityXXXL arrivals glance")
         enterBackground(in: app, probe: lifecycle)
@@ -215,6 +215,15 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func assertTimesSquarePredictions(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        // The fixture has two northbound departures and only one southbound.
+        // Match the direction and times together without freezing the countdown.
+        let pair = #"Northbound, route 1, predicted in <?[0-9]+ min, then in [0-9]+ min"#
+        XCTAssertNotNil(label.range(of: pair, options: .regularExpression), label, file: file, line: line)
+        XCTAssertTrue(label.contains("Southbound, route 1, predicted in "), label, file: file, line: line)
+        XCTAssertEqual(label.components(separatedBy: "then in").count, 2, label, file: file, line: line)
+    }
+
     private func captureLocationGlance(in app: XCUIApplication, context: String) {
         var observations: [String] = []
         func observe(_ name: String, _ element: XCUIElement) {
@@ -1308,7 +1317,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         grantFreshMapLocation(in: app)
-        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-127:")).firstMatch
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
         XCUIDevice.shared.orientation = .portrait
@@ -1330,7 +1339,7 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
         let restoredLabel = compactArrival.label
-        XCTAssertTrue(restoredLabel.contains("then in"), "The next matching 1 train should be available without a tap")
+        assertTimesSquarePredictions(restoredLabel)
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertTrue(compactArrival.isHittable)
@@ -1344,7 +1353,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
         XCTAssertTrue(restoredArrival.isHittable)
-        XCTAssertTrue(restoredArrival.label.contains("then in"))
+        assertTimesSquarePredictions(restoredArrival.label)
         let wideGlance = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         wideGlance.name = "Expanded map with following train after relaunch"
         wideGlance.lifetime = .keepAlways
