@@ -178,6 +178,10 @@ final class TransitStore {
         }
     }
 
+    func canRetryArrivals(at now: Date) -> Bool {
+        refreshTask == nil && (feedError || snapshot?.isFresh(at: now) == false)
+    }
+
     func feedLabel(at now: Date) -> String {
         if feedError {
             return "Live arrivals unavailable"
@@ -722,6 +726,12 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
     private var active = false
     private var expiryTask: Task<Void, Never>?
     private var schedule = LocationFixSchedule()
+    #if DEBUG && targetEnvironment(simulator)
+        // A simulator with its override cleared may still deliver a cached fix.
+        // Convert only the first result. Retry must use Core Location normally.
+        private var failFirstFix = ProcessInfo.processInfo.arguments.contains("--ui-test-fixture")
+            && ProcessInfo.processInfo.arguments.contains("--ui-test-first-fix-unavailable")
+    #endif
 
     /// Core Location invokes this manager’s delegate on its creating (main) thread.
     override init() {
@@ -732,38 +742,71 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
         status = manager.authorizationStatus
     }
 
+    enum Action: Equatable {
+        case wait, requestConsent, requestFix
+
+        static func next(for status: CLAuthorizationStatus, riderRequested: Bool) -> Self {
+            switch status {
+            case .authorizedWhenInUse, .authorizedAlways: .requestFix
+            case .notDetermined: riderRequested ? .requestConsent : .wait
+            default: .wait
+            }
+        }
+    }
+
     func start() {
         active = true
+        refresh(riderRequested: false)
+    }
+
+    func useMyLocation() {
+        guard active else { return }
+        refresh(riderRequested: true)
+    }
+
+    private func refresh(riderRequested: Bool) {
         status = manager.authorizationStatus
-        switch status {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            message = nil
+        message = nil
+        let action = Action.next(for: status, riderRequested: riderRequested)
+        switch action {
+        case .requestFix:
             manager.requestLocation()
-        default: coordinate = nil
+        case .wait, .requestConsent:
+            invalidateFix()
+            if action == .requestConsent {
+                manager.requestWhenInUseAuthorization()
+            }
         }
+    }
+
+    private func invalidateFix() {
+        expiryTask?.cancel()
+        schedule.invalidate()
+        coordinate = nil
     }
 
     func stop() {
         active = false
         manager.stopUpdatingLocation()
-        expiryTask?.cancel()
-        schedule.invalidate()
-        coordinate = nil
+        invalidateFix()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         status = manager.authorizationStatus
-        expiryTask?.cancel()
-        schedule.invalidate()
-        coordinate = nil
+        invalidateFix()
         if active {
-            start()
+            refresh(riderRequested: false)
         }
     }
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard active else { return }
+        guard active, Action.next(for: manager.authorizationStatus, riderRequested: false) == .requestFix else { return }
+        #if DEBUG && targetEnvironment(simulator)
+            if failFirstFix {
+                locationManager(manager, didFailWithError: NSError(domain: kCLErrorDomain, code: CLError.Code.locationUnknown.rawValue))
+                return
+            }
+        #endif
         guard let location = locations.last, location.horizontalAccuracy >= 0,
               abs(location.timestamp.timeIntervalSinceNow) < LocationFixSchedule.lifetime
         else {
@@ -790,6 +833,9 @@ final class LocationStore: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     func locationManager(_: CLLocationManager, didFailWithError _: Error) {
+        #if DEBUG && targetEnvironment(simulator)
+            failFirstFix = false
+        #endif
         coordinate = nil
         message = "Your location is unavailable. Try again or search for a station."
     }

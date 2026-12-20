@@ -32,6 +32,23 @@ final class MapFocusStateTests: XCTestCase {
         XCTAssertGreaterThan(region.span.longitudeDelta, abs(place.longitude - start.longitude))
     }
 
+    func testClearingItineraryPreservesCameraUnlessStationOrNearbyRequestsFocus() {
+        var focus = MapFocusState()
+        XCTAssertTrue(focus.focus(on: station))
+        let selected = StationCameraInput(hasItinerary: true, focusRevision: focus.revision)
+        func cleared(_ state: MapFocusState) -> StationCameraInput {
+            StationCameraInput(hasItinerary: false, focusRevision: state.revision)
+        }
+
+        focus.cancelPending()
+        XCTAssertTrue(cleared(focus).preservesCamera(after: selected))
+        var nearMe = focus
+        XCTAssertTrue(nearMe.requestNearby(nearby))
+        XCTAssertFalse(cleared(nearMe).preservesCamera(after: selected))
+        XCTAssertTrue(focus.focus(on: station))
+        XCTAssertFalse(cleared(focus).preservesCamera(after: selected))
+    }
+
     func testRepeatedNearMeAtSameCoordinateCreatesNewCameraIntent() {
         var state = MapFocusState()
         XCTAssertTrue(state.requestNearby(nearby))

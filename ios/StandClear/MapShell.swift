@@ -95,51 +95,31 @@ struct MapShell: View {
         GeometryReader { geometry in
             // Window geometry, not a device identifier, selects the control region.
             let expanded = geometry.size.width >= 640 && !typeSize.isAccessibilitySize
+            // Keep the map actions available without opening Nearby behind the consent choice.
+            let mapOnly = expanded && expandedPanel == .nearby
+                && !expandedNearbyRequested && nearbyPath.isEmpty
             let controlWidth = min(geometry.size.width * 0.4, 380)
-            NavigationStack {
-                GeometryReader { mapGeometry in
-                    map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
-                        coveredBottom: expanded ? 0 : routePanelIsCollapsed ? collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance : mediumSheetCoversMap ? geometry.size.height / 2 : 0,
-                        maximumGlanceHeight: mapGeometry.size.height * 0.55)
-                }
-                .navigationTitle("StandClear")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
-                .toolbar {
-                    if !expanded {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            if selectedTrip != nil, !routePanelIsCollapsed {
-                                clearRouteButton
-                            }
-                        }
-                        // MapKit's safe-area inset cannot move the navigation toolbar.
-                        ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
-                            Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
-                                .accessibilityIdentifier("searchButton")
-                            if !routePanelIsCollapsed { Spacer() }
-                            Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
-                                .accessibilityIdentifier("nearbyButton")
-                            moreMenu
-                        }
-                    }
+            let coveredBottom: CGFloat = if expanded {
+                0
+            } else if routePanelIsCollapsed {
+                collapsedRouteHeight + geometry.safeAreaInsets.bottom + collapsedRouteMapClearance
+            } else {
+                mediumSheetCoversMap ? geometry.size.height / 2 : 0
+            }
+            // Keep MapKit mounted across rotation. A dismissed inspector can
+            // restore its previous column when the window widens again.
+            HStack(spacing: 0) {
+                mapNavigation(expanded: expanded, mapOnly: mapOnly, coveredBottom: coveredBottom)
+                    .frame(maxWidth: .infinity)
+                if expanded && !mapOnly {
+                    panelNavigation(expandedPanel, expanded: true)
+                        .environment(\.expandedTransitPanel, true)
+                        .environment(\.expandedTransitToolbar, expandedToolbar)
+                        .id(expandedPanel)
+                        .id(stationVisit)
+                        .frame(width: controlWidth)
                 }
             }
-            // Keep this presenter mounted while its column closes. Removing a
-            // permanently-presented inspector also removes its dismissal owner.
-            .environment(\.horizontalSizeClass, horizontalSizeClass)
-            .inspector(isPresented: Binding(get: { expanded }, set: { _ in })) {
-                panelNavigation(expandedPanel, expanded: true)
-                    .interactiveDismissDisabled()
-                    .environment(\.expandedTransitPanel, true)
-                    .environment(\.expandedTransitToolbar, expandedToolbar)
-                    .environment(\.horizontalSizeClass, horizontalSizeClass)
-                    .id(expandedPanel)
-                    .id(stationVisit)
-                    .inspectorColumnWidth(controlWidth)
-            }
-            // Scope column presentation to its host; map and inspector content
-            // retain the actual system trait. Compact sheets remain separate.
-            .environment(\.horizontalSizeClass, .regular)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
             .onChange(of: expanded) { _, isExpanded in
                 // The old searchable navigation region is about to disappear.
@@ -287,6 +267,72 @@ struct MapShell: View {
         }
     }
 
+    private func mapNavigation(expanded: Bool, mapOnly: Bool, coveredBottom: CGFloat) -> some View {
+        NavigationStack {
+            GeometryReader { mapGeometry in
+                map(statusWidth: mapGeometry.size.width, coveredWidth: 0,
+                    coveredBottom: coveredBottom,
+                    maximumGlanceHeight: mapGeometry.size.height * 0.55)
+            }
+            .navigationTitle("StandClear")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(expanded ? .hidden : .automatic, for: .navigationBar)
+            .toolbar {
+                if !expanded {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if selectedTrip != nil, !routePanelIsCollapsed {
+                            clearRouteButton
+                        }
+                    }
+                    // MapKit's safe-area inset cannot move the navigation toolbar.
+                    ToolbarItemGroup(placement: routePanelIsCollapsed ? .topBarTrailing : .bottomBar) {
+                        Button("Search", systemImage: "magnifyingglass") { showSearch(expanded: false) }
+                            .accessibilityIdentifier("searchButton")
+                        if !routePanelIsCollapsed { Spacer() }
+                        Button("Nearby", systemImage: "location") { showNearby(expanded: false) }
+                            .accessibilityIdentifier("nearbyButton")
+                        moreMenu
+                    }
+                }
+            }
+        }
+        // Keep the map-only actions outside the navigation toolbar so
+        // the trailing column can own them while it is visible.
+        .overlay(alignment: .bottomTrailing) {
+            if mapOnly {
+                HStack(spacing: 8) {
+                    Button { showSearch(expanded: true) } label: {
+                        Label("Search", systemImage: "magnifyingglass")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("searchButton")
+                    Button { showNearby(expanded: true) } label: {
+                        Label("Nearby", systemImage: "location")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("nearbyButton")
+                    Menu {
+                        moreActions
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("moreButton")
+                    if selectedTrip != nil { clearRouteButton }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .controlSize(.large)
+                .padding(4)
+                .glassEffect()
+                .padding()
+            }
+        }
+    }
+
     private func map(statusWidth: CGFloat, coveredWidth: CGFloat, coveredBottom: CGFloat, maximumGlanceHeight: CGFloat) -> some View {
         let availableGlanceWidth = max(0, statusWidth - 32)
         let glanceWidth = typeSize.isAccessibilitySize && location.availableCoordinate == nil
@@ -313,35 +359,39 @@ struct MapShell: View {
 
     private var moreMenu: some View {
         Menu("More", systemImage: "ellipsis") {
-            Section {
-                Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
-                    presentMorePanel(.directions)
-                }
-                .accessibilityIdentifier("directionsButton")
-                Button("Lines", systemImage: "tram") {
-                    presentMorePanel(.lines)
-                }
-                .accessibilityIdentifier("linesButton")
-                Button("Service alerts", systemImage: "exclamationmark.triangle") {
-                    // Reopening the selected pane preserves its active visit and report.
-                    guard !isWide || expandedPanel != .alerts else { return }
-                    systemAlerts = StationAlertsLoad()
-                    presentMorePanel(.alerts)
-                }
-                .accessibilityIdentifier("serviceAlertsButton")
-            }
-            Section {
-                Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
-                    .accessibilityIdentifier("arrivalStatusButton")
-                Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
-            }
-            Section {
-                Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }
-                    .accessibilityIdentifier("settingsButton")
-                Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
-            }
+            moreActions
         }
         .accessibilityIdentifier("moreButton")
+    }
+
+    @ViewBuilder private var moreActions: some View {
+        Section {
+            Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
+                presentMorePanel(.directions)
+            }
+            .accessibilityIdentifier("directionsButton")
+            Button("Lines", systemImage: "tram") {
+                presentMorePanel(.lines)
+            }
+            .accessibilityIdentifier("linesButton")
+            Button("Service alerts", systemImage: "exclamationmark.triangle") {
+                // Reopening the selected pane preserves its active visit and report.
+                guard !isWide || expandedPanel != .alerts else { return }
+                systemAlerts = StationAlertsLoad()
+                presentMorePanel(.alerts)
+            }
+            .accessibilityIdentifier("serviceAlertsButton")
+        }
+        Section {
+            Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
+                .accessibilityIdentifier("arrivalStatusButton")
+            Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+        }
+        Section {
+            Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }
+                .accessibilityIdentifier("settingsButton")
+            Link("Open web app", destination: URL(string: "https://standclear.vercel.app")!)
+        }
     }
 
     private func presentMorePanel(_ destination: Panel) {

@@ -42,3 +42,14 @@ struct MapFocusState {
         coordinate.latitude.isFinite && coordinate.longitude.isFinite && CLLocationCoordinate2DIsValid(coordinate)
     }
 }
+
+/// Observe selection and explicit focus together so callback order cannot
+/// turn a station or Near Me request into a camera-preserving Clear.
+struct StationCameraInput: Equatable {
+    let hasItinerary: Bool
+    let focusRevision: Int
+
+    func preservesCamera(after previous: Self) -> Bool {
+        previous.hasItinerary && !hasItinerary && previous.focusRevision == focusRevision
+    }
+}
