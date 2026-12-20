@@ -51,6 +51,12 @@ struct TransitRouteIdentity {
         ["GS", "FS", "H"].contains(baseID) ? "S" : baseID
     }
 
+    /// Several distinct services share the S bullet in the Lines browser.
+    var lineTitle: String {
+        if bullet == "S" || baseID == "SI" { return spokenName }
+        return "\(spokenName) line"
+    }
+
     var spokenName: String {
         switch baseID {
         case "GS": "42 Street Shuttle"

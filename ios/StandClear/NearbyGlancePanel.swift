@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum NearbyGlanceLayout {
+    static let minimumActionHeight: CGFloat = 44
+}
+
 /// A single native glass surface for the web's station/service glance grouping.
 struct NearbyGlancePanel: View {
     let store: TransitStore
@@ -44,14 +48,30 @@ struct NearbyGlancePanel: View {
                 ProgressView("Loading nearby stations…")
             } else if let error = store.error {
                 Text(error).font(.caption)
-                Button("Retry stations") { Task { await store.loadLines() } }
+                Button { Task { await store.loadLines() } } label: {
+                    Text("Retry stations").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceRetryStations")
             } else if rows.isEmpty {
                 Text("No subway stations within 900 m.").font(.subheadline)
-                Button("Browse stations", action: openNearby)
+                Button(action: openNearby) {
+                    Text("Browse stations").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceBrowseStations")
             } else {
                 if store.feedError || store.snapshot?.isFresh(at: now) != true {
                     Text(store.feedLabel(at: now)).font(.caption)
-                    Button("Retry arrivals") { Task { await store.refresh() } }
+                    if store.canRetryArrivals(at: now) {
+                        Button { Task { await store.refresh() } } label: {
+                            Text("Retry arrivals").glanceActionLabel()
+                        }
+                        .accessibilityIdentifier("glanceRetryArrivals")
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Updating arrivals")
+                            .frame(minHeight: NearbyGlanceLayout.minimumActionHeight)
+                    }
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 {
@@ -90,20 +110,45 @@ struct NearbyGlancePanel: View {
     }
 
     @ViewBuilder private var locationState: some View {
-        if location.status == .denied || location.status == .restricted {
+        if location.status == .notDetermined {
+            Button(action: location.useMyLocation) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Use my location").font(.subheadline.weight(.semibold))
+                    Text("See nearby train arrivals").font(.caption).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Use my location")
+            .accessibilityHint("Show nearby train arrivals on the map")
+            .accessibilityIdentifier("glanceUseLocation")
+        } else if location.status == .restricted {
+            Text("Location access is restricted. Search for a station instead.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if location.status == .denied {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location access is off", hint: "Show location help and Open Settings in Nearby arrivals")
             } else {
                 Label("Location access is off", systemImage: "location.slash")
                     .font(.subheadline)
-                Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+                Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                    Text("Open Settings").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceOpenSettings")
             }
         } else if let message = location.message {
             if typeSize.isAccessibilitySize {
                 locationHelp("Location unavailable", hint: "Show location details and Retry location in Nearby arrivals")
+                    .accessibilityValue(message)
             } else {
                 Text(message).font(.caption)
-                Button("Retry location") { location.start() }
+                Button(action: location.start) {
+                    Text("Retry location").glanceActionLabel()
+                }
+                .accessibilityIdentifier("glanceRetryLocation")
             }
         } else if typeSize.isAccessibilitySize {
             VStack(spacing: 8) {
@@ -162,6 +207,13 @@ struct NearbyGlancePanel: View {
         .accessibilityLabel(arrival.map {
             "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \($0.countdown(at: now) ?? "unavailable")"
         } ?? "\(direction), routes \(routes.map(RouteBadge.displayID).joined(separator: ", ")), prediction unavailable")
+    }
+}
+
+private extension View {
+    func glanceActionLabel() -> some View {
+        frame(maxWidth: .infinity, minHeight: NearbyGlanceLayout.minimumActionHeight, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 

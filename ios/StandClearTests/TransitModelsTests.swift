@@ -50,6 +50,15 @@ final class TransitModelsTests: XCTestCase {
         XCTAssertEqual(partial.joined(), "<2 bullet>[3] trains\nvia [FS], not [AX].")
     }
 
+    func testLineTitlesDistinguishSharedShuttleBullets() {
+        let shuttles = ["GS", "FS", "H"].map { TransitRouteIdentity($0) }
+        XCTAssertEqual(shuttles.map(\.bullet), ["S", "S", "S"])
+        XCTAssertEqual(shuttles.map(\.lineTitle), ["42 Street Shuttle", "Franklin Avenue Shuttle", "Rockaway Park Shuttle"])
+        XCTAssertEqual(TransitRouteIdentity("SI").lineTitle, "Staten Island Railway")
+        XCTAssertEqual(TransitRouteIdentity("4").lineTitle, "4 line")
+        XCTAssertEqual(TransitRouteIdentity("6X").lineTitle, "6 Express line")
+    }
+
     func testSharedRouteIdentityPreservesKnownIDsAndDoesNotInventExpressServices() {
         for (reported, base) in [("6X", "6"), ("7X", "7"), ("FX", "F")] {
             let identity = TransitRouteIdentity(reported)

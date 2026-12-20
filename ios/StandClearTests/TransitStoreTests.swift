@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 @testable import StandClear
 import XCTest
@@ -5,6 +6,31 @@ import XCTest
 @MainActor
 final class TransitStoreTests: XCTestCase {
     private let generatedAt = Date.now.timeIntervalSince1970 * 1000
+
+    func testLocationConsentOnlyFollowsAnExplicitRequest() {
+        typealias Action = LocationStore.Action
+        XCTAssertEqual(Action.next(for: .notDetermined, riderRequested: false), .wait)
+        XCTAssertEqual(Action.next(for: .notDetermined, riderRequested: true), .requestConsent)
+        for requested in [false, true] {
+            XCTAssertEqual(Action.next(for: .denied, riderRequested: requested), .wait)
+            XCTAssertEqual(Action.next(for: .restricted, riderRequested: requested), .wait)
+            XCTAssertEqual(Action.next(for: .authorizedAlways, riderRequested: requested), .requestFix)
+            XCTAssertEqual(Action.next(for: .authorizedWhenInUse, riderRequested: requested), .requestFix)
+        }
+    }
+
+    func testAllowOnceExpiryUsesCurrentSystemStatusWithoutRepeatingConsent() {
+        let statuses: [CLAuthorizationStatus] = [.authorizedWhenInUse, .notDetermined]
+        XCTAssertEqual(statuses.map { LocationStore.Action.next(for: $0, riderRequested: false) },
+                       [.requestFix, .wait])
+    }
+
+    func testLocationRequestFailureProvidesCompleteRetryMessage() {
+        let location = LocationStore()
+        location.locationManager(CLLocationManager(), didFailWithError: NSError(domain: kCLErrorDomain, code: CLError.Code.locationUnknown.rawValue))
+        XCTAssertNil(location.availableCoordinate)
+        XCTAssertEqual(location.message, "Your location is unavailable. Try again or search for a station.")
+    }
 
     func testBothAuthorizedStatesOfferPermissionManagement() {
         for access in [SettingsLocationAccess(authorization: .authorizedWhenInUse),
@@ -101,6 +127,29 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertEqual(thirdRevision, accepted)
         XCTAssertEqual(store.snapshot?.generatedAt, generatedAt)
         XCTAssertEqual(fixture.requestCount, 1)
+    }
+
+    func testGlanceOffersRetryOnlyWhenAnUnhealthyFeedCanStartAnotherRequest() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+
+        try await waitUntil { fixture.requestCount == 1 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        fixture.respond(generatedAt: generatedAt + 86_400_000)
+        try await waitUntil { store.feedError }
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let retry = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
+        fixture.respond(generatedAt: generatedAt)
+        await retry.value
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        XCTAssertTrue(store.canRetryArrivals(at: Date.now.addingTimeInterval(3600)))
     }
 
     func testFutureSnapshotCannotBlockRecoveryToValidFeed() async throws {
