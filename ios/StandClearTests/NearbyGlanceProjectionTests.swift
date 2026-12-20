@@ -28,6 +28,27 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         }
     }
 
+    func testFollowingTrainBecomesNextOnRefreshAndBothTimesExpireTogether() throws {
+        let trains = [60, 300, 600].map { seconds in
+            Arrival(routeId: "6", stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + Double(seconds),
+                    tripId: "trip-\(seconds)", destStopId: "end")
+        }
+        let refreshed = now.addingTimeInterval(180)
+        let feed = Snapshot(generatedAt: refreshed.timeIntervalSince1970 * 1000, trains: [], arrivals: trains)
+        func row(at time: Date) throws -> NearbyGlanceRow {
+            try XCTUnwrap(NearbyGlanceProjection.rows(stations: [station("one")], lines: [line("6")],
+                                                      snapshot: feed, coordinate: coordinate, now: time).first)
+        }
+        let initial = try XCTUnwrap(project([station("one")], arrivals: trains).first)
+        XCTAssertEqual(initial.northService?.arrivals.map(\.tripId), ["trip-60", "trip-300"])
+        let updated = try row(at: refreshed)
+        XCTAssertEqual(updated.id, initial.id)
+        XCTAssertEqual(updated.northService?.arrivals.map(\.tripId), ["trip-300", "trip-600"])
+        let stale = try row(at: refreshed.addingTimeInterval(60))
+        XCTAssertEqual(stale.id, initial.id)
+        XCTAssertNil(stale.northService)
+    }
+
     func testFollowingTrainsStayWithTheirOwnDirectionAndPlatform() throws {
         let stop = station("one")
         let complex = Station(id: stop.id, stop: stop.stop, stopIDs: ["one", "two"], routes: stop.routes)
