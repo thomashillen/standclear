@@ -6,8 +6,10 @@ struct NearbyGlanceRow: Identifiable {
     let color: String
     let routes: [String]
     let meters: Double
-    let north: Arrival?
-    let south: Arrival?
+    let northService: NearbyArrivalGroup?
+    let southService: NearbyArrivalGroup?
+    var north: Arrival? { northService?.first }
+    var south: Arrival? { southService?.first }
 
     var id: String {
         "\(station.id):\(color)"
@@ -45,9 +47,14 @@ enum NearbyGlanceProjection {
             for color in byColor.keys.sorted() {
                 let routes = (byColor[color] ?? []).sorted()
                 let matching = arrivals.filter { routes.contains(TransitRouteIdentity($0.routeId).baseID) }
+                // Keep the earliest train in each direction. Only pair the
+                // next departure if its platform, route and destination agree.
+                func service(_ direction: String) -> NearbyArrivalGroup? {
+                    let pair = matching.lazy.filter { $0.direction == direction }.prefix(2)
+                    return NearbyArrivalGroup.groups(Array(pair)).first
+                }
                 result.append(NearbyGlanceRow(station: station, color: color, routes: routes, meters: meters,
-                                              north: matching.first { $0.direction == "N" },
-                                              south: matching.first { $0.direction == "S" }))
+                                              northService: service("N"), southService: service("S")))
                 if result.count == 3 {
                     return result
                 }

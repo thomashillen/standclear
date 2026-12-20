@@ -185,6 +185,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(glance.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         XCTAssertFalse(help.exists)
+        XCTAssertTrue(glance.label.contains("then in"))
+        XCTAssertGreaterThanOrEqual(glance.frame.height, 44)
         captureLocationGlance(in: app, context: "Fresh fix restores accessibilityXXXL arrivals glance")
         enterBackground(in: app, probe: lifecycle)
     }
@@ -1328,6 +1330,7 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
         let restoredLabel = compactArrival.label
+        XCTAssertTrue(restoredLabel.contains("then in"), "The next matching 1 train should be available without a tap")
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertTrue(compactArrival.isHittable)
@@ -1341,6 +1344,11 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
         XCTAssertTrue(restoredArrival.isHittable)
+        XCTAssertTrue(restoredArrival.label.contains("then in"))
+        let wideGlance = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        wideGlance.name = "Expanded map with following train after relaunch"
+        wideGlance.lifetime = .keepAlways
+        add(wideGlance)
         XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)

@@ -85,12 +85,12 @@ struct NearbyGlancePanel: View {
                             ViewThatFits(in: .horizontal) {
                                 // Keep the two directions together; the enclosing button still fills the row.
                                 HStack(spacing: 12) {
-                                    prediction(row.north, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
-                                    prediction(row.south, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
+                                    prediction(row.northService, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
+                                    prediction(row.southService, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
-                                    prediction(row.north, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
-                                    prediction(row.south, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
+                                    prediction(row.northService, routes: row.routes, color: row.color, direction: "Northbound", symbol: "arrow.up", now: now)
+                                    prediction(row.southService, routes: row.routes, color: row.color, direction: "Southbound", symbol: "arrow.down", now: now)
                                 }
                             }
                             .font(.caption)
@@ -183,8 +183,12 @@ struct NearbyGlancePanel: View {
         .accessibilityIdentifier("glanceLocationOptions")
     }
 
-    private func prediction(_ arrival: Arrival?, routes: [String], color: String, direction: String, symbol: String, now: Date) -> some View {
-        HStack(spacing: 3) {
+    private func prediction(_ service: NearbyArrivalGroup?, routes: [String], color: String, direction: String, symbol: String, now: Date) -> some View {
+        let arrival = service?.first
+        let following = service?.later.first?.countdown(at: now)
+        let times = [arrival?.countdown(at: now), following].compactMap { $0 }
+        let spokenFollowUp = following.map { ", then in \($0)" } ?? ""
+        return HStack(spacing: 3) {
             if let arrival {
                 RouteBadge(routeID: arrival.routeId, color: color)
             } else {
@@ -199,13 +203,14 @@ struct NearbyGlancePanel: View {
                 }
             }
             Image(systemName: symbol)
-            Text(arrival?.countdown(at: now)?.replacingOccurrences(of: " min", with: "m") ?? "—")
+            Text(times.isEmpty ? "—" : times.map { $0.replacingOccurrences(of: " min", with: "m") }.joined(separator: ", "))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(.primary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(arrival.map {
-            "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \($0.countdown(at: now) ?? "unavailable")"
+            "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \($0.countdown(at: now) ?? "unavailable")\(spokenFollowUp)"
         } ?? "\(direction), routes \(routes.map(RouteBadge.displayID).joined(separator: ", ")), prediction unavailable")
     }
 }

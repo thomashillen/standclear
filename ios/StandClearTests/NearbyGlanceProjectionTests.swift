@@ -6,6 +6,24 @@ final class NearbyGlanceProjectionTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let coordinate = CLLocationCoordinate2D(latitude: 40.75, longitude: -73.99)
 
+    func testFollowingTrainRequiresSameReportedServiceAndDistinctTrip() throws {
+        func train(_ id: String, _ seconds: Double, _ destination: String?, route: String = "6") -> Arrival {
+            Arrival(routeId: route, stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + seconds,
+                    tripId: id, destStopId: destination)
+        }
+        let first = train("first", 150, "end")
+        let second = train("second", 630, "end")
+        let rows = project([station("one")], arrivals: [second, first, first, train("third", 900, "end")])
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["first", "second"])
+        XCTAssertNil(row.southService)
+        for other in [train("branch", 300, "other"), train("unknown", 300, nil),
+                      train("express", 300, "end", route: "6X"), train("late", 2701, "end")] {
+            let group = try XCTUnwrap(project([station("one")], arrivals: [first, other]).first?.northService)
+            XCTAssertTrue(group.later.isEmpty)
+        }
+    }
+
     func testUnknownExpressSuffixCannotBorrowBaseServicePrediction() throws {
         let predictions = [arrival("unsupported", route: "AX", seconds: 30), arrival("valid", route: "A", seconds: 90)]
         let row = try XCTUnwrap(project([station("one", routes: ["A"])], lines: [line("A")], arrivals: predictions).first)
