@@ -2243,14 +2243,22 @@ final class StandClearUITests: XCTestCase {
         let wall = app.buttons["station-419"]
         let toggle = app.buttons["searchFavoriteToggle-419"]
         let detail = app.navigationBars["Wall St"]
-        XCTAssertTrue(wall.waitForExistence(timeout: 10))
-        wall.press(forDuration: 1)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        func openFavoriteMenu() -> Bool {
+            guard waitForSearchResult("419", query: "Wall", in: app) else { return false }
+            let frame = wall.frame
+            wall.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+            guard toggle.waitForExistence(timeout: 5) else {
+                recordPlaceSelectionFailure(context: "Compact Wall St context menu missing", target: wall)
+                XCTFail("Favorite action absent after centered long press. Row=\(frame) detail=\(detail.exists)")
+                return false
+            }
+            return true
+        }
+        guard openFavoriteMenu() else { return }
         if toggle.label == "Remove from favorites" {
             toggle.tap()
             XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
-            wall.press(forDuration: 1)
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            guard openFavoriteMenu() else { return }
         }
         XCTAssertEqual(toggle.label, "Add to favorites")
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -5057,7 +5065,7 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    private func selectSearchResult(_ stationID: String, query: String, in app: XCUIApplication) {
+    private func waitForSearchResult(_ stationID: String, query: String, in app: XCUIApplication) -> Bool {
         let identifier = "station-\(stationID)"
         let result = app.buttons[identifier]
         let prompt = unifiedSearchPrompt
@@ -5099,7 +5107,15 @@ final class StandClearUITests: XCTestCase {
             capture.name = "Station search after failed readiness verdict"
             capture.lifetime = .keepAlways
             add(capture)
+            return false
         }
+        return true
+    }
+
+    @MainActor
+    private func selectSearchResult(_ stationID: String, query: String, in app: XCUIApplication) {
+        guard waitForSearchResult(stationID, query: query, in: app) else { return }
+        let result = app.buttons["station-\(stationID)"]
         // Regression: the blank center between station text and route badges
         // must navigate just like either visible part of the native row label.
         result.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
