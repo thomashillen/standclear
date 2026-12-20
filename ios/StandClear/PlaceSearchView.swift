@@ -227,10 +227,7 @@ struct PlaceSearchView<StationRow: View>: View {
                                     }
                                 } label: {
                                     Label {
-                                        VStack(alignment: .leading) {
-                                            Text(anchor.rawValue)
-                                            Text(savedName(destination)).font(.subheadline).foregroundStyle(.secondary)
-                                        }
+                                        savedDestinationLabel(anchor: anchor, destination: destination)
                                     } icon: { Image(systemName: anchor.symbol) }
                                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
@@ -335,6 +332,20 @@ struct PlaceSearchView<StationRow: View>: View {
         case let .place(place): place.name
         case let .station(id):
             store.stations.first(where: { $0.id == id })?.stop.name ?? (store.loading ? "Loading station…" : "Station unavailable")
+        }
+    }
+
+    @ViewBuilder private func savedDestinationLabel(anchor: SavedPlaces.Anchor,
+                                                     destination: SavedPlaces.Destination) -> some View
+    {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(anchor.rawValue)
+            Text(savedName(destination)).font(.subheadline).foregroundStyle(.secondary)
+            if case let .station(id) = destination,
+               let station = store.stations.first(where: { $0.id == id })
+            {
+                RouteBadgeGroup(routes: station.routes)
+            }
         }
     }
 

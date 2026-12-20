@@ -2243,14 +2243,22 @@ final class StandClearUITests: XCTestCase {
         let wall = app.buttons["station-419"]
         let toggle = app.buttons["searchFavoriteToggle-419"]
         let detail = app.navigationBars["Wall St"]
-        XCTAssertTrue(wall.waitForExistence(timeout: 10))
-        wall.press(forDuration: 1)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        func openFavoriteMenu() -> Bool {
+            guard waitForSearchResult("419", query: "Wall", in: app) else { return false }
+            let frame = wall.frame
+            wall.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+            guard toggle.waitForExistence(timeout: 5) else {
+                recordPlaceSelectionFailure(context: "Compact Wall St context menu missing", target: wall)
+                XCTFail("Favorite action absent after centered long press. Row=\(frame) detail=\(detail.exists)")
+                return false
+            }
+            return true
+        }
+        guard openFavoriteMenu() else { return }
         if toggle.label == "Remove from favorites" {
             toggle.tap()
             XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
-            wall.press(forDuration: 1)
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            guard openFavoriteMenu() else { return }
         }
         XCTAssertEqual(toggle.label, "Add to favorites")
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -2343,23 +2351,13 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     func testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation() {
-        let app = XCUIApplication()
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.resetAuthorizationStatus(for: .location)
-        app.launchArguments = ["--ui-test-fixture"]
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
-        app.launch()
-        activatePermissionPrompt(in: app)
+        let app = launchForMoreMenu(arguments: ["--ui-test-duplicate-station-names"])
         app.buttons["searchButton"].tap()
         let field = app.searchFields[unifiedSearchPrompt]
         guard focusSearchField(field, in: app) else { return }
         field.typeText("Wall\n")
+        XCTAssertTrue(app.buttons["station-230"].waitForExistence(timeout: 5),
+                      "Both Wall St stations must be available before saving the 4 station")
         selectSearchResult("419", query: "Wall", in: app)
         let detail = app.navigationBars["Wall St"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
@@ -2390,12 +2388,17 @@ final class StandClearUITests: XCTestCase {
         let shortcut = app.buttons["savedPlace-Home"]
         XCTAssertTrue(shortcut.waitForExistence(timeout: 10))
         XCTAssertTrue(shortcut.label.contains("Wall St"))
+        XCTAssertTrue(shortcut.label.contains("Routes: 4"), "Home must identify Wall St 419 after relaunch")
+        XCTAssertFalse(shortcut.label.contains("Routes: 1"), "Wall St 230 is a different station")
         let shortcutCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shortcutCapture.name = "Home station shortcut after relaunch without location"
         shortcutCapture.lifetime = .keepAlways
         add(shortcutCapture)
         shortcut.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let arrivals = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Home must open the saved 4 station after relaunch")
         XCTAssertTrue(app.buttons["directionsHere"].exists)
         anchors.tap()
         app.buttons["Remove Home"].tap()
@@ -2424,6 +2427,8 @@ final class StandClearUITests: XCTestCase {
         add(capture)
         favorite.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Nearby must open the same station after removing Home")
         anchors.tap()
         XCTAssertEqual(toggle.label, "Remove from favorites")
         toggle.tap()
@@ -5060,7 +5065,7 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    private func selectSearchResult(_ stationID: String, query: String, in app: XCUIApplication) {
+    private func waitForSearchResult(_ stationID: String, query: String, in app: XCUIApplication) -> Bool {
         let identifier = "station-\(stationID)"
         let result = app.buttons[identifier]
         let prompt = unifiedSearchPrompt
@@ -5102,7 +5107,15 @@ final class StandClearUITests: XCTestCase {
             capture.name = "Station search after failed readiness verdict"
             capture.lifetime = .keepAlways
             add(capture)
+            return false
         }
+        return true
+    }
+
+    @MainActor
+    private func selectSearchResult(_ stationID: String, query: String, in app: XCUIApplication) {
+        guard waitForSearchResult(stationID, query: query, in: app) else { return }
+        let result = app.buttons["station-\(stationID)"]
         // Regression: the blank center between station text and route badges
         // must navigate just like either visible part of the native row label.
         result.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -5123,10 +5136,32 @@ final class StandClearUITests: XCTestCase {
     private func denyFreshMapLocation(in app: XCUIApplication) {
         let consent = app.buttons["glanceUseLocation"]
         XCTAssertTrue(consent.waitForExistence(timeout: 20))
+        // A failed SpringBoard query can leave the prompt over the next
+        // test's fresh launch. Only clean up this app's location prompt.
+        addTeardownBlock {
+            await MainActor.run {
+                let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts
+                let prompt = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS[c] %@", "StandClear", "location")
+                let location = alerts.matching(prompt).firstMatch
+                if location.exists, location.buttons["Don’t Allow"].exists {
+                    location.buttons["Don’t Allow"].tap()
+                }
+            }
+        }
         consent.tap()
         let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
-        XCTAssertTrue(deny.waitForExistence(timeout: 10))
-        XCTAssertTrue(deny.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        guard deny.waitForExistence(timeout: 10) else {
+            return XCTFail("Expected the system location prompt after tapping Use my location")
+        }
+        // SpringBoard can expose a button before it has an activation point.
+        // Check the snapshot bounds before asking XCTest for a hit test.
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            guard let frame = try? deny.snapshot().frame, !frame.isEmpty, !frame.isInfinite,
+                  frame.midX.isFinite, frame.midY.isFinite else { return false }
+            return deny.isHittable
+        } }
+        expectation(for: ready, evaluatedWith: deny)
+        waitForExpectations(timeout: 10)
         deny.tap()
         XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         guard consent.waitForNonExistence(timeout: 10) else {

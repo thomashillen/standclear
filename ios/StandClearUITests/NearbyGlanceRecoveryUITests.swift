@@ -19,9 +19,15 @@ final class NearbyGlanceRecoveryUITests: XCTestCase {
         guard consent.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
             return XCTFail("The fresh map must expose an interactive location choice")
         }
-        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Activate consent like the granted-location journey. The edge
+        // under test belongs to Browse Stations after the Paris fix.
+        consent.tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
         guard allow.waitForExistence(timeout: 10) else {
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = "Map after missing location consent prompt"
+            capture.lifetime = .keepAlways
+            add(capture)
             return XCTFail("Expected system consent after the map tap. Choice still visible: \(consent.exists)")
         }
         allow.tap()
