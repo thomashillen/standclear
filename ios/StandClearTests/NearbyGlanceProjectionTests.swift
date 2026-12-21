@@ -50,6 +50,24 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         }
     }
 
+    func testTripIDTieBreakDoesNotEstablishALaterDeparture() throws {
+        func train(_ id: String, _ seconds: Double) -> Arrival {
+            Arrival(routeId: "6", stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + seconds,
+                    tripId: id, destStopId: "end")
+        }
+        let first = train("a", 150)
+        let tied = train("b", 150)
+        for arrivals in [[first, tied], [tied, first, train("c", 300)]] {
+            let service = try XCTUnwrap(project([station("one")], arrivals: arrivals).first?.northService)
+            let countdown = try XCTUnwrap(GlanceCountdown(service: service, now: now))
+            XCTAssertEqual(countdown.compact, "3m")
+            XCTAssertEqual(countdown.spoken, "3 minutes")
+        }
+        // Distinct timestamps can legitimately round to the same minute.
+        let updated = try XCTUnwrap(project([station("one")], arrivals: [train("b", 170), first]).first?.northService)
+        XCTAssertEqual(updated.arrivals.map(\.tripId), ["a", "b"])
+    }
+
     func testFollowingTrainBecomesNextOnRefreshAndBothTimesExpireTogether() throws {
         let trains = [60, 300, 600].map { seconds in
             Arrival(routeId: "6", stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + Double(seconds),

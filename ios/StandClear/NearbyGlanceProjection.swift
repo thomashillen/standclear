@@ -74,10 +74,11 @@ enum NearbyGlanceProjection {
                     let pair = matching.lazy.filter { $0.direction == direction }.prefix(2)
                     guard var service = NearbyArrivalGroup.groups(Array(pair)).first else { return nil }
                     if let following = service.later.first {
-                        // A missing or repeated trip ID cannot establish a second train.
+                        // Trip IDs break ETA ties for sorting only. A following train
+                        // needs both a distinct trip and a strictly later prediction.
                         let firstID = service.first.tripId.trimmingCharacters(in: .whitespacesAndNewlines)
                         let nextID = following.tripId.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if firstID.isEmpty || nextID.isEmpty || firstID == nextID {
+                        if following.eta <= service.first.eta || firstID.isEmpty || nextID.isEmpty || firstID == nextID {
                             service.later.removeAll()
                         }
                     }
