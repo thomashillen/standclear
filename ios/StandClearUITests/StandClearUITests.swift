@@ -216,11 +216,11 @@ final class StandClearUITests: XCTestCase {
 
     @MainActor
     private func assertTimesSquarePredictions(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        // The fixture has two northbound departures and only one southbound.
-        // Match the direction and times together without freezing the countdown.
-        let pair = #"Northbound, route 1, predicted in (?:less than a minute|[0-9]+ minutes?), then in [0-9]+ minutes?"#
+        // The fixture predicts +150s and +630s northbound, +300s southbound.
+        // Both northbound times roll over together at 30s. The feed expires at 60s.
+        let pair = #"Northbound, route 1, predicted in (?:3 minutes, then in 11 minutes|2 minutes, then in 10 minutes)"#
         XCTAssertNotNil(label.range(of: pair, options: .regularExpression), label, file: file, line: line)
-        XCTAssertTrue(label.contains("Southbound, route 1, predicted in "), label, file: file, line: line)
+        XCTAssertTrue(label.contains("Southbound, route 1, predicted in 5 minutes"), label, file: file, line: line)
         XCTAssertEqual(label.components(separatedBy: "then in").count, 2, label, file: file, line: line)
     }
 
