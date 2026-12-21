@@ -159,6 +159,31 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         }
     }
 
+    func testFollowingVehicleAgesOutWhileFirstPredictionAndFeedRemainFresh() throws {
+        let timestamp = now.timeIntervalSince1970
+        let vehicle = Train(id: "second", routeId: "6", direction: "N", progress: 0,
+                            prevStopId: "previous", nextStopId: "one", status: "IN_TRANSIT_TO",
+                            lastReportedAt: timestamp - 90)
+        let feed = Snapshot(generatedAt: timestamp * 1000, trains: [vehicle], arrivals: [
+            Arrival(routeId: "6", stopId: "one", direction: "N", eta: timestamp + 120,
+                    tripId: "first", destStopId: "end"),
+            Arrival(routeId: "6", stopId: "one", direction: "N", eta: timestamp + 300,
+                    tripId: "second", destStopId: "end"),
+        ])
+        func countdown(at time: Date) throws -> GlanceCountdown {
+            let rows = NearbyGlanceProjection.rows(stations: [station("one")], lines: [line("6")],
+                                                   snapshot: feed, coordinate: coordinate, now: time)
+            let service = try XCTUnwrap(rows.first?.northService)
+            return try XCTUnwrap(GlanceCountdown(service: service, now: time))
+        }
+        let boundary = try countdown(at: now)
+        XCTAssertEqual(boundary.compact, "2m, 5m")
+        XCTAssertEqual(boundary.spoken, "2 minutes, then in 5 minutes")
+        let nextTick = try countdown(at: now.addingTimeInterval(1))
+        XCTAssertEqual(nextTick.compact, "2m")
+        XCTAssertEqual(nextTick.spoken, "2 minutes")
+    }
+
     func testStaleVehicleDoesNotWinAndStoppedVehicleDoesNotInventNow() throws {
         let trains = [Train(id: "old", routeId: "6", direction: "N", progress: 0, prevStopId: "one", nextStopId: "one",
                             status: "STOPPED_AT", lastReportedAt: now.timeIntervalSince1970 - 91),
