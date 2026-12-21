@@ -224,6 +224,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(label.components(separatedBy: "then in").count, 2, label, file: file, line: line)
     }
 
+    @MainActor
     private func captureLocationGlance(in app: XCUIApplication, context: String) {
         var observations: [String] = []
         func observe(_ name: String, _ element: XCUIElement) {
