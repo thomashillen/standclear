@@ -181,7 +181,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews["stationList"].buttons["station-127"].waitForExistence(timeout: 30))
         XCTAssertFalse(message.exists)
         app.buttons["Done"].tap()
-        let glance = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-127:")).firstMatch
+        let glance = app.buttons["glance-127:D82233"]
         XCTAssertTrue(glance.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         XCTAssertFalse(help.exists)
@@ -1318,7 +1318,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         grantFreshMapLocation(in: app)
-        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-127:")).firstMatch
+        let compactArrival = app.buttons["glance-127:D82233"]
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
         XCUIDevice.shared.orientation = .portrait
