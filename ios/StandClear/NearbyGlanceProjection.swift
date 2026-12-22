@@ -62,6 +62,9 @@ enum NearbyGlanceProjection {
         var result: [NearbyGlanceRow] = []
         for (station, meters) in nearest {
             let byColor = Dictionary(grouping: Set(station.routes)) { colors[$0] ?? "808080" }
+            // Never cut off the closest station midway through its services.
+            // Keep the normal three-group budget for farther stations.
+            let limit = result.isEmpty ? max(3, byColor.count) : 3
             let arrivals = feedUnavailable ? [] : Transit.arrivals(for: station, snapshot: snapshot, now: now).filter {
                 $0.eta <= now.timeIntervalSince1970 + 45 * 60
             }
@@ -86,7 +89,7 @@ enum NearbyGlanceProjection {
                 }
                 result.append(NearbyGlanceRow(station: station, color: color, routes: routes, meters: meters,
                                               northService: service("N"), southService: service("S")))
-                if result.count == 3 {
+                if result.count == limit {
                     return result
                 }
             }

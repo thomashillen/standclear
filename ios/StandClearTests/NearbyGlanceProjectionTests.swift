@@ -215,6 +215,20 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         XCTAssertNil(row.south)
     }
 
+    func testClosestComplexKeepsFourthColorEvenWhenPredictionsDisappear() {
+        let routes = ["GS", "7", "1", "2", "3", "N", "Q", "R", "W"]
+        let colors = ["7C858C", "9A38A1", "D82233", "D82233", "D82233", "F6BC26", "F6BC26", "F6BC26", "F6BC26"]
+        let lines = zip(routes, colors).map { line($0.0, $0.1) }
+        let stations = [station("other", routes: ["7"], offset: 0.001), station("one", routes: routes)]
+        let rows = project(stations, lines: lines, arrivals: [arrival("next", route: "N")])
+        XCTAssertEqual(rows.map(\.routes), [["GS"], ["7"], ["1", "2", "3"], ["N", "Q", "R", "W"]])
+        XCTAssertEqual(rows.last?.north?.tripId, "next")
+        XCTAssertEqual(project(stations, lines: lines).map(\.id), rows.map(\.id))
+        let closer = station("nearer", routes: ["7"])
+        let farther = station("one", routes: routes, offset: 0.001)
+        XCTAssertEqual(project([farther, closer], lines: lines).map(\.station.id), ["nearer", "one", "one"])
+    }
+
     func testDistanceRadiusLimitAndInvalidLocation() {
         let stations = [station("far", offset: 0.02), station("third", offset: 0.003),
                         station("second", offset: 0.002), station("fourth", offset: 0.004), station("one")]
