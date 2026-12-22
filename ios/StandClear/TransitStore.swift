@@ -548,9 +548,32 @@ final class TransitStore {
                         ],
                     ], options: [.sortedKeys])
                 }
-                let broadway = timesSquare ? [
-                    arrival(id: "fixture-n-s", route: "N", stop: "R16", direction: "S", destination: "R17", eta: timestamp + 420),
-                ] : []
+                var arrivals = [
+                    arrival(id: "ui-fixture-1-n", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 150),
+                    arrival(id: "ui-fixture-1-s", route: "1", stop: "127", direction: "S", destination: "128", eta: timestamp + 300),
+                    arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
+                    arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
+                    arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
+                ]
+                if timesSquare {
+                    arrivals.append(arrival(id: "fixture-n-s", route: "N", stop: "R16", direction: "S", destination: "R17", eta: timestamp + 420))
+                }
+                if includeDuplicateStationNames {
+                    arrivals += duplicateNameStationArrivals(at: timestamp)
+                }
+                if includeExpress {
+                    arrivals.append(arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120))
+                    arrivals.append(arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240))
+                }
+                if includeOperational {
+                    arrivals.append(arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90))
+                    arrivals.append(arrival(id: "fixture-e-jamaica", route: "E", stop: "F11", direction: "N", destination: "G05", eta: timestamp + 450))
+                    arrivals.append(arrival(id: "fixture-e-jamaica", route: "E", stop: "G05", direction: "N", destination: "G05", eta: timestamp + 900))
+                }
+                if includeMuseum {
+                    arrivals += museumArrivals(at: timestamp)
+                }
+                arrivals += groupedArrivals(at: timestamp)
                 payload = [
                     "generatedAt": timestamp * 1000,
                     "trains": [
@@ -560,20 +583,7 @@ final class TransitStore {
                         train(id: "ui-fixture-6x-n", route: "6X", direction: "N", previous: "613", next: "608", timestamp: timestamp)
                             .merging(["progress": 0.85]) { _, updated in updated },
                     ] : []),
-                    "arrivals": [
-                        arrival(id: "ui-fixture-1-n", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 150),
-                        arrival(id: "ui-fixture-1-s", route: "1", stop: "127", direction: "S", destination: "128", eta: timestamp + 300),
-                        arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
-                        arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
-                        arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
-                    ] + broadway + (includeDuplicateStationNames ? duplicateNameStationArrivals(at: timestamp) : []) + (includeExpress ? [
-                        arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120),
-                        arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240),
-                    ] : []) + (includeOperational ? [
-                        arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90),
-                        arrival(id: "fixture-e-jamaica", route: "E", stop: "F11", direction: "N", destination: "G05", eta: timestamp + 450),
-                        arrival(id: "fixture-e-jamaica", route: "E", stop: "G05", direction: "N", destination: "G05", eta: timestamp + 900),
-                    ] : []) + (includeMuseum ? museumArrivals(at: timestamp) : []) + groupedArrivals(at: timestamp),
+                    "arrivals": arrivals,
                 ]
             default:
                 throw URLError(.unsupportedURL)
