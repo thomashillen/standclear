@@ -1295,6 +1295,41 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testFourthTimesSquareGroupOpensStationAtLargestText() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
+        defer { XCUIDevice.shared.location = nil }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-times-square-complex",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        grantFreshMapLocation(in: app)
+        let broadway = app.buttons["glance-127:F6BC26"]
+        guard broadway.waitForExistence(timeout: 30) else {
+            return XCTFail("The fourth Times Square group must remain in the map glance")
+        }
+        let panel = app.scrollViews.containing(.button, identifier: "glance-127:F6BC26").firstMatch
+        XCTAssertTrue(panel.exists)
+        for _ in 0..<6 {
+            if broadway.isHittable && broadway.frame.midY <= panel.frame.maxY { break }
+            panel.swipeUp()
+        }
+        XCTAssertTrue(broadway.isHittable)
+        XCTAssertGreaterThanOrEqual(broadway.frame.height, 44)
+        XCTAssertTrue(broadway.label.contains("Southbound, route N, predicted in 7 minutes"), broadway.label)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Times Square fourth group at accessibility XXXL"
+        capture.lifetime = .keepAlways
+        add(capture)
+        broadway.tap()
+        XCTAssertTrue(app.navigationBars["Times Sq-42 St"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["directionsHere"].exists)
+    }
+
+    @MainActor
     func testNearbyGlanceKeepsMapVisibleForGrantedLocation() {
         let app = XCUIApplication()
         app.terminate()

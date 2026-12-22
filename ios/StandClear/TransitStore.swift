@@ -372,6 +372,7 @@ final class TransitStore {
             let includeOperational = ProcessInfo.processInfo.arguments.contains("--ui-test-operational-direction")
             let includeMuseum = ProcessInfo.processInfo.arguments.contains("--ui-test-noguchi")
             let includeDuplicateStationNames = ProcessInfo.processInfo.arguments.contains("--ui-test-duplicate-station-names")
+            let timesSquare = ProcessInfo.processInfo.arguments.contains("--ui-test-times-square-complex")
             let payload: [String: Any]
             switch path {
             case "gtfsData.json":
@@ -392,6 +393,22 @@ final class TransitStore {
                         ("419", "Wall St", 40.707557, -74.011862),
                     ]),
                 ]
+                if timesSquare {
+                    lines["GS"] = line(id: "GS", color: "#7C858C", stops: [
+                        ("901", "Grand Central-42 St", 40.752769, -73.979189),
+                        ("902", "Times Sq-42 St", 40.755983, -73.986229),
+                    ])
+                    lines["7"] = line(id: "7", color: "#9A38A1", stops: [
+                        ("724", "5 Av", 40.753821, -73.981963),
+                        ("725", "Times Sq-42 St", 40.755477, -73.987691),
+                    ])
+                    for route in ["N", "Q", "R", "W"] {
+                        lines[route] = line(id: route, color: "#F6BC26", stops: [
+                            ("R16", "Times Sq-42 St", 40.754672, -73.986754),
+                            ("R17", "34 St-Herald Sq", 40.749567, -73.98795),
+                        ])
+                    }
+                }
                 if includeDuplicateStationNames {
                     lines["1"] = line(id: "1", color: "#D82233", stops: [
                         ("126", "50 St", 40.761728, -73.983849),
@@ -531,6 +548,9 @@ final class TransitStore {
                         ],
                     ], options: [.sortedKeys])
                 }
+                let broadway = timesSquare ? [
+                    arrival(id: "fixture-n-s", route: "N", stop: "R16", direction: "S", destination: "R17", eta: timestamp + 420),
+                ] : []
                 payload = [
                     "generatedAt": timestamp * 1000,
                     "trains": [
@@ -546,7 +566,7 @@ final class TransitStore {
                         arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
                         arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
                         arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
-                    ] + (includeDuplicateStationNames ? duplicateNameStationArrivals(at: timestamp) : []) + (includeExpress ? [
+                    ] + broadway + (includeDuplicateStationNames ? duplicateNameStationArrivals(at: timestamp) : []) + (includeExpress ? [
                         arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120),
                         arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240),
                     ] : []) + (includeOperational ? [
