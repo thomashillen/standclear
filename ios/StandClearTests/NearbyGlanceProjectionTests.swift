@@ -68,6 +68,22 @@ final class NearbyGlanceProjectionTests: XCTestCase {
         XCTAssertEqual(updated.arrivals.map(\.tripId), ["a", "b"])
     }
 
+    func testTiedSecondDepartureCannotChooseABranchByTripID() throws {
+        func train(_ id: String, _ seconds: Double, _ destination: String) -> Arrival {
+            Arrival(routeId: "6", stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + seconds,
+                    tripId: id, destStopId: destination)
+        }
+        let first = train("first", 90, "end")
+        let second = train("b", 300, "end")
+        for other in [train("a", 300, "branch"), train("c", 300, "branch")] {
+            let row = try XCTUnwrap(project([station("one")], arrivals: [other, second, first]).first)
+            XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["first"])
+        }
+        let later = train("a", 301, "branch")
+        let row = try XCTUnwrap(project([station("one")], arrivals: [later, second, first]).first)
+        XCTAssertEqual(row.northService?.arrivals.map(\.tripId), ["first", "b"])
+    }
+
     func testFollowingTrainBecomesNextOnRefreshAndBothTimesExpireTogether() throws {
         let trains = [60, 300, 600].map { seconds in
             Arrival(routeId: "6", stopId: "one", direction: "N", eta: now.timeIntervalSince1970 + Double(seconds),

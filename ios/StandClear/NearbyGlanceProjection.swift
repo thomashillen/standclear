@@ -74,7 +74,10 @@ enum NearbyGlanceProjection {
                 // Keep the earliest train in each direction. Only pair the
                 // next departure if its platform, route and destination agree.
                 func service(_ direction: String) -> NearbyArrivalGroup? {
-                    let pair = matching.lazy.filter { $0.direction == direction }.prefix(2)
+                    let departures = Array(matching.lazy.filter { $0.direction == direction }.prefix(3))
+                    // A tie for second leaves the next branch ambiguous regardless of trip ID order.
+                    let tiedSecond = departures.count == 3 && departures[1].eta == departures[2].eta
+                    let pair = departures.prefix(tiedSecond ? 1 : 2)
                     guard var service = NearbyArrivalGroup.groups(Array(pair)).first else { return nil }
                     if let following = service.later.first {
                         // Trip IDs break ETA ties for sorting only. A following train
