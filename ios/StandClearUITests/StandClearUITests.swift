@@ -1295,6 +1295,35 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStaleGlanceKeepsStationAndRetryWithoutSpeakingExpiredTimes() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
+        defer { XCUIDevice.shared.location = nil }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-stale-arrivals"]
+        app.launch()
+        grantFreshMapLocation(in: app)
+        let station = app.buttons["glance-127:D82233"]
+        XCTAssertTrue(station.waitForExistence(timeout: 30))
+        let retry = app.buttons["glanceRetryArrivals"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertTrue(app.staticTexts["Arrival predictions are stale"].exists)
+        let label = station.label
+        XCTAssertTrue(label.contains("Times Sq-42 St"), label)
+        for direction in ["Northbound", "Southbound"] {
+            XCTAssertTrue(label.contains("\(direction), route 1, prediction unavailable"), label)
+        }
+        XCTAssertFalse(label.contains("predicted in"), label)
+        XCTAssertFalse(label.contains("then in"), label)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        captureLocationGlance(in: app, context: "Stale arrivals with station identity and Retry")
+    }
+
+    @MainActor
     func testFourthTimesSquareGroupOpensStationAtLargestText() {
         let app = XCUIApplication()
         app.terminate()

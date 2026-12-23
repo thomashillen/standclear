@@ -574,8 +574,10 @@ final class TransitStore {
                     arrivals += museumArrivals(at: timestamp)
                 }
                 arrivals += groupedArrivals(at: timestamp)
+                // Keep future ETAs so only the report age suppresses the predictions.
+                let staleReport = ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals")
                 payload = [
-                    "generatedAt": timestamp * 1000,
+                    "generatedAt": (staleReport ? timestamp - 120 : timestamp) * 1000,
                     "trains": [
                         train(id: "ui-fixture-1-n", route: "1", direction: "N", previous: "128", next: "127", timestamp: timestamp),
                         train(id: "ui-fixture-4-map", route: "4", direction: "N", previous: "631", next: "629", timestamp: timestamp),
