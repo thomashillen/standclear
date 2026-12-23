@@ -156,8 +156,8 @@ final class TransitStore {
             if data.generatedAt >= (snapshot?.generatedAt ?? 0) || snapshot?.hasValidTimestamp(at: now) == false {
                 snapshot = data
                 motionSnapshotRevision = requestID
+                feedError = false
             }
-            feedError = false
         } catch {
             if active, current == generation, !Task.isCancelled {
                 feedError = true

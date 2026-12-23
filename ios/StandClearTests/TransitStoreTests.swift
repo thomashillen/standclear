@@ -244,6 +244,38 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertFalse(store.feedError)
     }
 
+    func testRetryKeepsFailureVisibleUntilAnArrivalReportIsAccepted() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+        try await waitUntil { fixture.requestCount == 1 }
+        fixture.respond(generatedAt: generatedAt)
+        try await waitUntil { store.snapshot != nil }
+
+        let failure = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        fixture.respond(generatedAt: generatedAt, statusCode: 503)
+        await failure.value
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let older = Task { await store.retryArrivals() }
+        try await waitUntil { fixture.requestCount == 3 }
+        fixture.respond(generatedAt: generatedAt - 1000)
+        await older.value
+        XCTAssertEqual(store.snapshot?.generatedAt, generatedAt)
+        XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let recovery = Task { await store.retryArrivals() }
+        try await waitUntil { fixture.requestCount == 4 }
+        fixture.respond(generatedAt: generatedAt)
+        await recovery.value
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival feed connected")
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+    }
+
     func testOlderSnapshotCannotReplaceNewerPredictions() async throws {
         let fixture = ResponseFixture()
         let (store, session) = makeStore(fixture)
