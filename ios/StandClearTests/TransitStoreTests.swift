@@ -129,6 +129,35 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 1)
     }
 
+    func testGlanceRetrySharesPendingPollAndRecoversFromStaleReport() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+        try await waitUntil { fixture.requestCount == 1 }
+        fixture.respond(generatedAt: generatedAt - 120_000)
+        try await waitUntil { store.canRetryArrivals(at: .now) }
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival predictions are stale")
+
+        let poll = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        var entered = false
+        let retry = Task {
+            entered = true
+            await store.retryArrivals()
+        }
+        try await waitUntil { entered }
+        guard fixture.requestCount == 2 else { return XCTFail("Retry duplicated the pending poll") }
+        fixture.respond(generatedAt: generatedAt)
+        await poll.value
+        await retry.value
+        XCTAssertEqual(fixture.requestCount, 2)
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival feed connected")
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+    }
+
     func testGlanceOffersRetryOnlyWhenAnUnhealthyFeedCanStartAnotherRequest() async throws {
         let fixture = ResponseFixture()
         let (store, session) = makeStore(fixture)
@@ -142,7 +171,7 @@ final class TransitStoreTests: XCTestCase {
         try await waitUntil { store.feedError }
         XCTAssertTrue(store.canRetryArrivals(at: .now))
 
-        let retry = Task { await store.refresh() }
+        let retry = Task { await store.retryArrivals() }
         try await waitUntil { fixture.requestCount == 2 }
         XCTAssertFalse(store.canRetryArrivals(at: .now))
         XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
