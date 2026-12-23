@@ -209,7 +209,7 @@ struct NearbyGlancePanel: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(arrival.map {
             "\(direction), route \(TransitRouteIdentity($0.routeId).spokenName), predicted in \(times?.spoken ?? "unavailable")"
-        } ?? "\(direction), routes \(routes.map(RouteBadge.displayID).joined(separator: ", ")), prediction unavailable")
+        } ?? "\(direction), \(routes.count == 1 ? "route" : "routes") \(routes.map { TransitRouteIdentity($0).spokenName }.joined(separator: ", ")), prediction unavailable")
     }
 }
 

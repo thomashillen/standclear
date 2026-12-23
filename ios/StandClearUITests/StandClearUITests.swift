@@ -1306,6 +1306,12 @@ final class StandClearUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         grantFreshMapLocation(in: app)
+        let shuttle = app.buttons["glance-127:7C858C"]
+        XCTAssertTrue(shuttle.waitForExistence(timeout: 30))
+        let shuttleLabel = shuttle.label
+        for direction in ["Northbound", "Southbound"] {
+            XCTAssertTrue(shuttleLabel.contains("\(direction), route 42 Street Shuttle, prediction unavailable"), shuttleLabel)
+        }
         let broadway = app.buttons["glance-127:F6BC26"]
         guard broadway.waitForExistence(timeout: 30) else {
             return XCTFail("The fourth Times Square group must remain in the map glance")
