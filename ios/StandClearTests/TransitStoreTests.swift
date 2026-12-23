@@ -141,11 +141,13 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertEqual(store.feedLabel(at: .now), "Arrival predictions are stale")
         store.stop()
         XCTAssertFalse(store.canRetryArrivals(at: .now), "A stopped store cannot honor Retry")
+        XCTAssertFalse(store.isRefreshingArrivals, "Do not announce an update while polling is stopped")
         await store.retryArrivals()
         XCTAssertEqual(fixture.requestCount, 1)
         let resumed = Task { await store.run() }
         defer { resumed.cancel() }
         try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertTrue(store.isRefreshingArrivals, "The resumed poll should announce progress")
 
         let poll = Task { await store.refresh() }
         try await waitUntil { fixture.requestCount == 2 }
@@ -162,6 +164,7 @@ final class TransitStoreTests: XCTestCase {
         await retry.value
         XCTAssertEqual(fixture.requestCount, 2)
         XCTAssertEqual(store.feedLabel(at: .now), "Arrival feed connected")
+        XCTAssertFalse(store.isRefreshingArrivals)
         XCTAssertFalse(store.canRetryArrivals(at: .now))
     }
 

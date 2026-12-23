@@ -66,7 +66,7 @@ struct NearbyGlancePanel: View {
                             Text("Retry arrivals").glanceActionLabel()
                         }
                         .accessibilityIdentifier("glanceRetryArrivals")
-                    } else {
+                    } else if store.isRefreshingArrivals {
                         ProgressView()
                             .controlSize(.small)
                             .accessibilityLabel("Updating arrivals")

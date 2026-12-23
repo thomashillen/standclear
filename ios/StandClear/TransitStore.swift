@@ -188,6 +188,8 @@ final class TransitStore {
         }
     }
 
+    var isRefreshingArrivals: Bool { refreshTask != nil }
+
     func canRetryArrivals(at now: Date) -> Bool {
         active && refreshTask == nil && (feedError || snapshot?.isFresh(at: now) == false)
     }
