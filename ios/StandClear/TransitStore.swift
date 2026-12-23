@@ -128,6 +128,16 @@ final class TransitStore {
         loading = false
     }
 
+    func retryArrivals() async {
+        #if DEBUG && targetEnvironment(simulator)
+            // Background polls must never advance the stale-report fixture.
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals") {
+                NativeUITestFixture.arrivalsRetried = true
+            }
+        #endif
+        await refresh()
+    }
+
     func refresh() async {
         guard active else { return }
         let current = generation
@@ -365,6 +375,7 @@ final class TransitStore {
     private enum NativeUITestFixture {
         @MainActor private static var temporalMotion = TemporalMotionFixture()
         @MainActor private static var alertRecovery = NativeAlertRetryFixture()
+        @MainActor static var arrivalsRetried = false
         @MainActor private static var stationMotionRequests = 0
 
         @MainActor static func data(for path: String, now: Date, alertRetryID: UUID? = nil) throws -> Data {
@@ -575,7 +586,7 @@ final class TransitStore {
                 }
                 arrivals += groupedArrivals(at: timestamp)
                 // Keep future ETAs so only the report age suppresses the predictions.
-                let staleReport = ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals")
+                let staleReport = !arrivalsRetried && ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals")
                 payload = [
                     "generatedAt": (staleReport ? timestamp - 120 : timestamp) * 1000,
                     "trains": [

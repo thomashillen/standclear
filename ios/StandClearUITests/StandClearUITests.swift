@@ -1321,6 +1321,14 @@ final class StandClearUITests: XCTestCase {
         XCTAssertFalse(label.contains("then in"), label)
         XCTAssertTrue(nativeMap(in: app).exists)
         captureLocationGlance(in: app, context: "Stale arrivals with station identity and Retry")
+        retry.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "then in"), evaluatedWith: station)
+        waitForExpectations(timeout: 15)
+        assertTimesSquarePredictions(station.label)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.staticTexts["Arrival predictions are stale"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        captureLocationGlance(in: app, context: "Fresh Times Square arrivals after explicit Retry")
     }
 
     @MainActor
