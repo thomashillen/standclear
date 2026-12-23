@@ -139,6 +139,13 @@ final class TransitStoreTests: XCTestCase {
         fixture.respond(generatedAt: generatedAt - 120_000)
         try await waitUntil { store.canRetryArrivals(at: .now) }
         XCTAssertEqual(store.feedLabel(at: .now), "Arrival predictions are stale")
+        store.stop()
+        XCTAssertFalse(store.canRetryArrivals(at: .now), "A stopped store cannot honor Retry")
+        await store.retryArrivals()
+        XCTAssertEqual(fixture.requestCount, 1)
+        let resumed = Task { await store.run() }
+        defer { resumed.cancel() }
+        try await waitUntil { fixture.requestCount == 2 }
 
         let poll = Task { await store.refresh() }
         try await waitUntil { fixture.requestCount == 2 }
