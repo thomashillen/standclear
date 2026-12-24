@@ -1331,11 +1331,13 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(list.value as? String, "127")
         let retry = list.buttons["stationRetryArrivals"]
         let arrival = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:127:N"].firstMatch
+        let south = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-s:127:S"].firstMatch
         for _ in 0..<4 {
             if retry.exists && retry.isHittable { break }
             list.swipeUp()
         }
         XCTAssertFalse(arrival.exists)
+        XCTAssertFalse(south.exists)
         XCTAssertTrue(retry.isHittable)
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1344,11 +1346,16 @@ final class StandClearUITests: XCTestCase {
         add(before)
         retry.tap()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
-        for _ in 0..<4 {
-            if arrival.exists { break }
-            list.swipeDown()
+        // Retry disappears while the request is in flight. A downward swipe
+        // during that interval can dismiss the compact station sheet.
+        guard arrival.waitForExistence(timeout: 15), south.waitForExistence(timeout: 5) else {
+            return XCTFail("Retry must restore both Times Square directions")
         }
-        XCTAssertTrue(arrival.waitForExistence(timeout: 15))
+        for prediction in [arrival, south] {
+            XCTAssertTrue(prediction.isHittable)
+            XCTAssertTrue(list.frame.contains(prediction.frame))
+            XCTAssertTrue(prediction.label.contains("predicted in"), prediction.label)
+        }
         XCTAssertFalse(retry.exists)
         XCTAssertEqual(list.value as? String, "127")
         let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
