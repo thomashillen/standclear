@@ -990,17 +990,28 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         let start = Date()
         var samples: [String] = []
+        var observations: [String] = []
         var lastLocationUpdate = start
         let observed = NSPredicate { _, _ in MainActor.assumeIsolated {
             if renewLocation, Date().timeIntervalSince(lastLocationUpdate) >= 10 {
                 XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7076, longitude: -74.0113))
                 lastLocationUpdate = Date()
             }
-            samples.append(row.exists ? row.label : "Arrival row missing")
+            // Resolve presence and label together across feed and location refreshes (#341).
+            let requested = Date()
+            do {
+                let snapshot = try row.snapshot()
+                samples.append(snapshot.label)
+                observations.append("\(requested.timeIntervalSince(start))s to \(Date().timeIntervalSince(start))s "
+                    + "\(snapshot.identifier) \(snapshot.frame) label=\(snapshot.label.debugDescription)")
+            } catch {
+                samples.append("Arrival row missing")
+                observations.append("\(requested.timeIntervalSince(start))s to \(Date().timeIntervalSince(start))s snapshot failed: \(error)")
+            }
             return Date().timeIntervalSince(start) >= 26
         } }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: observed, object: row)], timeout: 35), .completed)
-        let record = XCTAttachment(string: samples.joined(separator: "\n"))
+        let record = XCTAttachment(string: observations.joined(separator: "\n"))
         record.name = "Wall St northbound 4 countdown samples over fixture refreshes"
         record.lifetime = .keepAlways
         add(record)
