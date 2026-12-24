@@ -1306,18 +1306,62 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    func testStaleGlanceKeepsStationAndRetryWithoutSpeakingExpiredTimes() {
+    private func launchStaleTimesSquareGlance() -> XCUIApplication {
         let app = XCUIApplication()
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
-        defer { XCUIDevice.shared.location = nil }
         app.launchArguments = ["--ui-test-fixture", "--ui-test-stale-arrivals"]
         app.launch()
         grantFreshMapLocation(in: app)
         let station = app.buttons["glance-127:D82233"]
         XCTAssertTrue(station.waitForExistence(timeout: 30))
+        return app
+    }
+
+    @MainActor
+    func testStaleGlanceOpensStationAndRecoversWithoutChangingStation() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        XCTAssertTrue(app.buttons["glanceRetryArrivals"].waitForExistence(timeout: 10))
+        app.buttons["glance-127:D82233"].tap()
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        XCTAssertEqual(list.value as? String, "127")
+        let retry = list.buttons["stationRetryArrivals"]
+        let arrival = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:127:N"].firstMatch
+        for _ in 0..<4 {
+            if retry.exists && retry.isHittable { break }
+            list.swipeUp()
+        }
+        XCTAssertFalse(arrival.exists)
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        before.name = "Times Square station before arrival retry"
+        before.lifetime = .keepAlways
+        add(before)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        for _ in 0..<4 {
+            if arrival.exists { break }
+            list.swipeDown()
+        }
+        XCTAssertTrue(arrival.waitForExistence(timeout: 15))
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(list.value as? String, "127")
+        let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        after.name = "Times Square station after arrival retry"
+        after.lifetime = .keepAlways
+        add(after)
+    }
+
+    @MainActor
+    func testStaleGlanceKeepsStationAndRetryWithoutSpeakingExpiredTimes() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        let station = app.buttons["glance-127:D82233"]
         let retry = app.buttons["glanceRetryArrivals"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertTrue(retry.isHittable)
