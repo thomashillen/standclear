@@ -409,10 +409,14 @@ struct MapShell: View {
         // open native menu or imply that this alert updates continuously.
         let now = Date()
         var lines = ["Status when opened: \(store.feedLabel(at: now))"]
-        if let snapshot = store.snapshot, snapshot.isFresh(at: now) {
+        if !store.feedError, let snapshot = store.snapshot, snapshot.isFresh(at: now) {
             lines.append("Feed updated \(Date(timeIntervalSince1970: snapshot.generatedAt / 1000).formatted(date: .omitted, time: .standard)).")
+            lines.append("Predictions are estimates. A dash means no prediction within 45 minutes, not no service.")
+        } else if store.feedError || store.snapshot != nil {
+            lines.append("A dash means predictions are unavailable. Choose Refresh arrivals in More to try again.")
+        } else {
+            lines.append("Waiting for the first arrival report.")
         }
-        lines.append("Predictions are estimates. A dash means no prediction within 45 minutes, not no service.")
         arrivalStatusMessage = lines.joined(separator: "\n\n")
         showingArrivalStatus = true
     }

@@ -1402,6 +1402,21 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertFalse(station.label.contains("predicted in"))
         app.buttons["moreButton"].tap()
+        app.buttons["arrivalStatusButton"].tap()
+        let status = app.alerts["Arrival status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let guidance = status.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@",
+            "Arrival predictions are stale", "Refresh arrivals"
+        )).firstMatch
+        XCTAssertTrue(guidance.exists)
+        XCTAssertFalse(status.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "45 minutes")).firstMatch.exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Times Square stale report in More arrival status"
+        capture.lifetime = .keepAlways
+        add(capture)
+        status.buttons["OK"].tap()
+        app.buttons["moreButton"].tap()
         let refresh = app.buttons["Refresh arrivals"]
         guard refresh.waitForExistence(timeout: 5), refresh.isHittable else {
             return XCTFail("More must offer Refresh arrivals while the feed is stale")
