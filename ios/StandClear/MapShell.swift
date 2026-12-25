@@ -385,7 +385,7 @@ struct MapShell: View {
         Section {
             Button("Arrival status", systemImage: "info.circle", action: showArrivalStatus)
                 .accessibilityIdentifier("arrivalStatusButton")
-            Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+            Button("Refresh arrivals", systemImage: "arrow.clockwise") { Task { await store.retryArrivals() } }
         }
         Section {
             Button("Settings", systemImage: "gearshape") { presentMorePanel(.settings) }

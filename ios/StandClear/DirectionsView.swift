@@ -347,7 +347,7 @@ private struct DeparturePredictionView: View {
                         ? "Current predictions unavailable."
                         : options.guidance(for: stop) ?? "No upcoming boarding prediction. This does not mean there is no service.")
                         .foregroundStyle(.secondary)
-                    Button("Retry arrivals") { Task { await store.refresh() } }
+                    Button("Retry arrivals") { Task { await store.retryArrivals() } }
                 }
             }
             .accessibilityElement(children: .contain)
