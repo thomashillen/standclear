@@ -1394,6 +1394,28 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testMoreRefreshRestoresStaleTimesSquareGlance() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        let station = app.buttons["glance-127:D82233"]
+        let retry = app.buttons["glanceRetryArrivals"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertFalse(station.label.contains("predicted in"))
+        app.buttons["moreButton"].tap()
+        let refresh = app.buttons["Refresh arrivals"]
+        guard refresh.waitForExistence(timeout: 5), refresh.isHittable else {
+            return XCTFail("More must offer Refresh arrivals while the feed is stale")
+        }
+        refresh.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "then in"), evaluatedWith: station)
+        waitForExpectations(timeout: 15)
+        assertTimesSquarePredictions(station.label)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.staticTexts["Arrival predictions are stale"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+    }
+
+    @MainActor
     func testFourthTimesSquareGroupOpensStationAtLargestText() {
         let app = XCUIApplication()
         app.terminate()
