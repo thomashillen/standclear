@@ -129,6 +129,7 @@ final class TransitStore {
     }
 
     func retryArrivals() async {
+        guard active else { return }
         #if DEBUG && targetEnvironment(simulator)
             // Background polls must never advance the stale-report fixture.
             if ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals") {
