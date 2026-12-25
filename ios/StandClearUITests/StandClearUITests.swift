@@ -1428,6 +1428,12 @@ final class StandClearUITests: XCTestCase {
         XCTAssertFalse(retry.exists)
         XCTAssertFalse(app.staticTexts["Arrival predictions are stale"].exists)
         XCTAssertTrue(nativeMap(in: app).exists)
+
+        // Reopen the status alert so its snapshot reflects the recovered feed.
+        let recovered = arrivalFeedUpdate(in: app)
+        XCTAssertTrue(recovered.contains("Arrival feed connected"), recovered)
+        XCTAssertTrue(recovered.contains("45 minutes"), recovered)
+        XCTAssertFalse(recovered.contains("Refresh arrivals"), recovered)
     }
 
     @MainActor
