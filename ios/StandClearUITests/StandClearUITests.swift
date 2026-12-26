@@ -1466,7 +1466,9 @@ final class StandClearUITests: XCTestCase {
         }
         XCTAssertTrue(broadway.isHittable)
         XCTAssertGreaterThanOrEqual(broadway.frame.height, 44)
-        XCTAssertTrue(broadway.label.contains("Southbound, route N, predicted in 7 minutes"), broadway.label)
+        let broadwayLabel = broadway.label
+        XCTAssertTrue(broadwayLabel.contains("Northbound, routes N, Q, R, W, prediction unavailable"), broadwayLabel)
+        XCTAssertTrue(broadwayLabel.contains("Southbound, route N, predicted in 7 minutes"), broadwayLabel)
         XCTAssertTrue(nativeMap(in: app).exists)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "Times Square fourth group at accessibility XXXL"
