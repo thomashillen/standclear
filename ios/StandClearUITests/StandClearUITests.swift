@@ -4627,12 +4627,13 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    func testStationTripShowsTransferPredictionAndClearsMap() {
+    private func openBroadwayTransfer(stale: Bool) -> (XCUIApplication, XCUIElement, XCUIElement, String) {
         let app = XCUIApplication()
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
         app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
+        if stale { app.launchArguments.append("--ui-test-stale-arrivals") }
         addUIInterruptionMonitor(withDescription: "Location permission") { alert in
             let deny = alert.buttons["Don’t Allow"]
             guard deny.exists else { return false }
@@ -4668,6 +4669,38 @@ final class StandClearUITests: XCTestCase {
         revealPlaceElement(transfer, in: list)
         XCTAssertTrue(transfer.label.contains(interchange))
         let prediction = app.descendants(matching: .any)["legPrediction-N:N:R11>R05"].firstMatch
+        return (app, list, prediction, interchange)
+    }
+
+    @MainActor
+    func testRetryArrivalsRestoresSelectedBroadwayTransfer() {
+        let (app, list, prediction, _) = openBroadwayTransfer(stale: true)
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        let retry = prediction.buttons["Retry arrivals"]
+        revealPlaceElement(retry, in: list)
+        XCTAssertTrue(prediction.staticTexts["Current predictions unavailable."].exists)
+        XCTAssertFalse(prediction.staticTexts["N · 17 min"].exists)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertTrue(retry.isHittable)
+        capture("Broadway transfer awaiting arrival retry")
+        retry.tap()
+        let nextN = prediction.staticTexts["N · 17 min"]
+        XCTAssertTrue(nextN.waitForExistence(timeout: 15))
+        revealPlaceElement(nextN, in: list)
+        XCTAssertTrue(prediction.staticTexts["Train destination: 30 Av"].exists)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(prediction.staticTexts["Current predictions unavailable."].exists)
+        capture("Broadway transfer after arrival retry")
+    }
+
+    @MainActor
+    func testStationTripShowsTransferPredictionAndClearsMap() {
+        let (app, list, prediction, interchange) = openBroadwayTransfer(stale: false)
         let nextN = prediction.staticTexts["N · 17 min"]
         revealPlaceElement(nextN, in: list)
         XCTAssertTrue(prediction.staticTexts["Train destination: 30 Av"].exists)
