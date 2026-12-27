@@ -4,6 +4,19 @@ import XCTest
 final class StationAlertsTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testAdvisoryAccessibilityMarkersPreserveRouteSpeechAndOutageWording() {
+        let source = "[5][accessibility icon]East St, West St [accessibility icon]. Elevator out."
+        let content = AdvisoryTextContent(source)
+        XCTAssertEqual(content.segments.map(\.source).joined(), source)
+        let visible = content.segments.map { $0.rendered(literal: { $0 }, route: { _ in nil }) }.joined()
+        XCTAssertEqual(visible, "[5]♿\u{FE0E}East St, West St ♿\u{FE0E}. Elevator out.")
+        XCTAssertEqual(content.spokenText, "Route 5 station accessibility marker East St, West St station accessibility marker. Elevator out.")
+
+        for literal in ["[[accessibility icon]]", "[accessibility icon", "[Accessibility icon]", "[accessibility icons]"] {
+            XCTAssertEqual(AdvisoryTextContent(literal).segments, [.literal(literal)])
+        }
+    }
+
     func testAlertsPrioritizeUrgencyWhilePreservingFeedOrderWithinSeverity() {
         func alert(_ id: String, severity: String) -> StationAlert {
             StationAlert(id: id, header: id, description: "", effect: "", severity: severity,
