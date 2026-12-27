@@ -38,6 +38,107 @@ def results(cases):
     return tree, summary
 
 
+class FocusedTests(unittest.TestCase):
+    prefix = "StandClearUITests/StandClearUITests/"
+    inventory = INVENTORY + ["StandClearUITests/StandClearUITests/" + name for name in sorted(
+        {gate.LAUNCH} | gate.ALERTS | gate.DIRECTIONS | gate.ARRIVALS | gate.RECOVERY)]
+
+    def test_focused_runner_matches_result_and_full_requires_arm(self):
+        _, summary = results(INVENTORY)
+        device = summary["devicesAndConfigurations"][0]["device"]
+        for label, arch, cpu in (("macos-26-intel", "X64", "x86_64"), ("macos-26", "ARM64", "arm64")):
+            with patch.dict(gate.os.environ, NATIVE_RUNNER=label, RUNNER_ARCH=arch), patch.object(
+                    gate, "command", return_value=cpu) as command:
+                runner = gate.focused_runner()
+                command.assert_called_once_with(["uname", "-m"])
+            self.assertEqual(runner, {"label": label, "runner_arch": arch, "host_cpu": cpu})
+            device["architecture"] = cpu
+            gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
+            if cpu == "x86_64":
+                with self.assertRaises(ValueError):
+                    gate.validate_device(summary, SIMULATOR)
+            device["architecture"] = "arm64" if cpu == "x86_64" else "x86_64"
+            with self.assertRaises(ValueError):
+                gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
+
+    def test_runner_label_advertisement_and_host_must_agree(self):
+        for label, arch, cpu in (("macos-26-intel", "ARM64", "x86_64"),
+                                 ("macos-26-intel", "X64", "arm64"),
+                                 ("macos-26", "X64", "x86_64"),
+                                 ("macos-26", "ARM64", "x86_64"),
+                                 ("unknown", "X64", "x86_64"),
+                                 ("macos-26-intel", "", "x86_64")):
+            with patch.dict(gate.os.environ, NATIVE_RUNNER=label, RUNNER_ARCH=arch), patch.object(
+                    gate, "command", return_value=cpu), self.assertRaises(ValueError):
+                gate.focused_runner()
+
+    def test_policy_and_alert_selections(self):
+        policy = gate.focused_plan(self.inventory, [".github/workflows/ios.yml"])
+        self.assertEqual(policy["selected"], INVENTORY[:2] + [self.prefix + gate.LAUNCH])
+        alerts = gate.focused_plan(self.inventory, ["ios/StandClear/TransitArtwork.swift"])
+        self.assertEqual(set(alerts["selected"]), set(policy["selected"]) |
+                         {self.prefix + name for name in gate.ALERTS})
+        self.assertEqual(alerts["unselected_ui"], sorted(set(self.inventory) - set(alerts["selected"])))
+        with self.assertRaises(ValueError):
+            gate.validate_receipt(dict(alerts, schema=1, complete=True, stage="focused",
+                                       inventory=sorted(self.inventory), identity=IDENTITY, xcodebuild_exit=0), IDENTITY)
+
+    def test_marker_unit_is_required_on_its_branch(self):
+        branch = "fix/native-alert-accessibility-marker"
+        paths = ["ios/StandClear/TransitArtwork.swift"]
+        with self.assertRaisesRegex(ValueError, "marker unit"):
+            gate.focused_plan(self.inventory, paths, branch)
+        case = "StandClearTests/StationAlertsTests/testAdvisoryAccessibilityMarkersPreserveRouteSpeechAndOutageWording"
+        self.assertIn(case, gate.focused_plan(self.inventory + [case], paths, branch)["selected"])
+
+    def test_transfer_regressions_are_mandatory(self):
+        paths = ["ios/StandClear/DirectionsView.swift", "ios/StandClear/NearbyGlanceProjection.swift"]
+        for method in ("testRetryArrivalsRestoresSelectedBroadwayTransfer",
+                       "testStationObservationReconciliationExpanded",
+                       "testPlaceDestinationEditingPreservesManualOrigin",
+                       "testAdvisoryRouteBulletsAtLargestText"):
+            case = self.prefix + method
+            self.assertIn(case, gate.focused_plan(self.inventory, paths)["selected"])
+            with self.assertRaises(ValueError):
+                gate.focused_plan([t for t in self.inventory if t != case], paths[:1],
+                                  "feat/native-glance-following-train")
+
+    def test_unknown_scope_falls_back_and_missing_cases_fail(self):
+        extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+                 "testSettingsFromMoreStaysVisibleAcrossLayouts",
+                 "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground"]
+        paths = ["ios/new-file"]
+        plan = gate.focused_plan(self.inventory + [self.prefix + t for t in extra], paths)
+        self.assertTrue(plan["broad_fallback"])
+        self.assertEqual(plan["unselected_ui"], INVENTORY[2:])
+        for inventory in ([], INVENTORY, self.inventory, self.inventory * 2):
+            with self.assertRaises(ValueError):
+                gate.focused_plan(inventory, paths)
+        with self.assertRaises(ValueError):
+            gate.focused_plan(self.inventory, [])
+
+    def test_exact_mixed_results(self):
+        cases = gate.focused_plan(self.inventory, ["ios/ci/native_gate.py"])["selected"]
+        tree, summary = results(cases)
+        self.assertEqual(gate.validate_results(tree, summary, cases), cases)
+        for actual in ([], cases[:-1], cases[1:], cases + cases[:1], cases + INVENTORY[2:]):
+            with self.assertRaises(ValueError):
+                gate.validate_results(*results(actual), cases)
+        for key in ("failedTests", "skippedTests"):
+            with self.assertRaises(ValueError):
+                gate.validate_results(tree, dict(summary, **{key: 1}), cases)
+        with self.assertRaises(ValueError):
+            gate.validate_device(summary, dict(SIMULATOR, version="other"))
+
+    def test_parent_order_is_binding(self):
+        base, head = "a" * 40, "b" * 40
+        with patch.dict(gate.os.environ, {"PR_BASE_SHA": base}), patch.object(gate, "command") as cmd:
+            cmd.side_effect = [base + " " + head, "ios/a\0ios/b\0", head + " " + base]
+            self.assertEqual(gate.focused_changes(head)[0], base)
+            with self.assertRaises(ValueError):
+                gate.focused_changes(head)
+
+
 class AccountingTests(unittest.TestCase):
     def test_wrong_pr_head_metadata_rejected_before_reading_checkout(self):
         with patch.dict(gate.os.environ, {"PR_HEAD_SHA": "b" * 40}), patch.object(gate, "command") as command:
