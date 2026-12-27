@@ -46,23 +46,23 @@ class FocusedTests(unittest.TestCase):
     def test_focused_runner_matches_result_and_full_requires_arm(self):
         _, summary = results(INVENTORY)
         device = summary["devicesAndConfigurations"][0]["device"]
-        for label, arch, cpu in (("macos-26-intel", "X64", "x86_64"), ("macos-26", "ARM64", "arm64")):
-            with patch.dict(gate.os.environ, NATIVE_RUNNER=label, RUNNER_ARCH=arch), patch.object(
-                    gate, "command", return_value=cpu) as command:
-                runner = gate.focused_runner()
-                command.assert_called_once_with(["uname", "-m"])
-            self.assertEqual(runner, {"label": label, "runner_arch": arch, "host_cpu": cpu})
-            device["architecture"] = cpu
+        with patch.dict(gate.os.environ, NATIVE_RUNNER="macos-26", RUNNER_ARCH="ARM64"), patch.object(
+                gate, "command", return_value="arm64") as command:
+            runner = gate.focused_runner()
+            command.assert_called_once_with(["uname", "-m"])
+        self.assertEqual(runner, {"label": "macos-26", "runner_arch": "ARM64", "host_cpu": "arm64"})
+        gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
+        device["architecture"] = "x86_64"
+        with self.assertRaises(ValueError):
             gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
-            if cpu == "x86_64":
-                with self.assertRaises(ValueError):
-                    gate.validate_device(summary, SIMULATOR)
-            device["architecture"] = "arm64" if cpu == "x86_64" else "x86_64"
-            with self.assertRaises(ValueError):
-                gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
+        with self.assertRaises(ValueError):
+            gate.validate_device(summary, SIMULATOR)
 
     def test_runner_label_advertisement_and_host_must_agree(self):
-        for label, arch, cpu in (("macos-26-intel", "ARM64", "x86_64"),
+        for label, arch, cpu in (("macos-26-intel", "X64", "x86_64"),
+                                 ("macos-26-intel", "ARM64", "arm64"),
+                                 ("macos-26", "X64", "arm64"),
+                                 ("macos-26-intel", "ARM64", "x86_64"),
                                  ("macos-26-intel", "X64", "arm64"),
                                  ("macos-26", "X64", "x86_64"),
                                  ("macos-26", "ARM64", "x86_64"),
