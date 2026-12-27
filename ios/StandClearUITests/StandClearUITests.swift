@@ -448,15 +448,9 @@ final class StandClearUITests: XCTestCase {
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         if expanded {
             XCUIDevice.shared.orientation = .landscapeLeft
             if largeText {
@@ -4684,11 +4678,43 @@ final class StandClearUITests: XCTestCase {
         // Both legs can offer Retry. Exercise the transfer leg specifically.
         let retry = prediction.buttons["legRetryArrivals-N:N:R11>R05"]
         revealPlaceElement(retry, in: list, avoidSheetToolbar: true)
-        XCTAssertEqual(retry.label, "Retry arrivals")
-        XCTAssertGreaterThanOrEqual(retry.frame.width, 44)
         XCTAssertTrue(prediction.staticTexts["Current predictions unavailable."].exists)
         XCTAssertFalse(prediction.staticTexts["N · 17 min"].exists)
-        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+
+        let bounds = list.frame
+        let navigation = app.navigationBars["Trip details"]
+        let top = navigation.exists ? max(bounds.minY, navigation.frame.maxY) : bounds.minY
+        guard let controls = placeToolbarFrames(in: app, intersecting: bounds, below: top) else {
+            return XCTFail("Transfer toolbar coverage unavailable")
+        }
+        var bottom = bounds.maxY
+        for frame in controls where frame.intersects(bounds) && frame.minY > top && frame.height < bounds.height {
+            bottom = min(bottom, frame.minY)
+        }
+        for toolbar in app.toolbars.allElementsBoundByIndex {
+            let frame = toolbar.frame
+            if frame.intersects(bounds), frame.minY > top, frame.width > bounds.width / 2 {
+                bottom = min(bottom, frame.minY)
+            }
+        }
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let frame = keyboard.frame
+            if frame.intersects(bounds) { bottom = min(bottom, frame.minY) }
+        }
+        let window = app.windows.firstMatch.frame
+        guard retry.exists else { return XCTFail("Transfer Retry disappeared after reveal") }
+        guard let sample = try? retry.snapshot() else { return XCTFail("Transfer Retry snapshot unavailable") }
+        XCTAssertEqual(sample.label, "Retry arrivals")
+        let frame = sample.frame
+        guard !frame.isEmpty, !frame.isInfinite, frame.minX.isFinite, frame.maxX.isFinite,
+              frame.minY.isFinite, frame.maxY.isFinite else {
+            return XCTFail("Invalid transfer Retry frame \(frame)")
+        }
+        XCTAssertGreaterThanOrEqual(frame.width, 44)
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertTrue(window.contains(frame) && bounds.contains(frame) && frame.minY >= top && frame.maxY <= bottom,
+                      "Transfer Retry \(frame) outside window \(window), list \(bounds), visible y \(top)...\(bottom)")
         XCTAssertTrue(retry.isHittable)
         capture("Broadway transfer awaiting arrival retry")
         retry.tap()
