@@ -4681,8 +4681,11 @@ final class StandClearUITests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        let retry = prediction.buttons["Retry arrivals"]
-        revealPlaceElement(retry, in: list)
+        // Both legs can offer Retry. Exercise the transfer leg specifically.
+        let retry = prediction.buttons["legRetryArrivals-N:N:R11>R05"]
+        revealPlaceElement(retry, in: list, avoidSheetToolbar: true)
+        XCTAssertEqual(retry.label, "Retry arrivals")
+        XCTAssertGreaterThanOrEqual(retry.frame.width, 44)
         XCTAssertTrue(prediction.staticTexts["Current predictions unavailable."].exists)
         XCTAssertFalse(prediction.staticTexts["N · 17 min"].exists)
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
