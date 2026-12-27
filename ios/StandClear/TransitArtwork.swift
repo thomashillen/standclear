@@ -191,17 +191,19 @@ private struct TransitPalette {
     }
 }
 
-/// Tokenize only complete, flat, known route references. Advisory wording is
+/// Tokenize only complete, flat, known advisory tokens. Advisory wording is
 /// upstream content, not Markdown or a format string.
 struct AdvisoryTextContent {
     enum Segment: Equatable {
         case literal(String)
         case route(String)
+        case accessibilityMarker
 
         var source: String {
             switch self {
             case let .literal(text): text
             case let .route(id): "[\(id)]"
+            case .accessibilityMarker: "[accessibility icon]"
             }
         }
 
@@ -210,6 +212,7 @@ struct AdvisoryTextContent {
             switch self {
             case let .literal(text): literal(text)
             case let .route(id): route(id) ?? literal(source)
+            case .accessibilityMarker: literal("♿\u{FE0E}")
             }
         }
     }
@@ -241,11 +244,12 @@ struct AdvisoryTextContent {
             } while cursor < source.endIndex && depth > 0
             let group = String(source[start ..< cursor])
             let id = String(group.dropFirst().dropLast())
-            if depth == 0, !nested, TransitBulletStyle(routeID: id).colorHex != nil {
+            let marker = group == Segment.accessibilityMarker.source
+            if depth == 0, !nested, marker || TransitBulletStyle(routeID: id).colorHex != nil {
                 if !literal.isEmpty {
                     result.append(.literal(literal)); literal = ""
                 }
-                result.append(.route(id))
+                result.append(marker ? .accessibilityMarker : .route(id))
             } else {
                 literal += group
             }
@@ -261,14 +265,19 @@ struct AdvisoryTextContent {
         for (index, segment) in segments.enumerated() {
             switch segment {
             case let .literal(text): result += text
-            case let .route(id):
+            case .route, .accessibilityMarker:
                 if let last = result.last, !last.isWhitespace {
                     result += " "
                 }
-                result += "Route \(TransitRouteIdentity(id).spokenName)"
+                if case let .route(id) = segment {
+                    result += "Route \(TransitRouteIdentity(id).spokenName)"
+                } else {
+                    // Describe the feed symbol without certifying current access.
+                    result += "station accessibility marker"
+                }
                 if index + 1 < segments.count {
                     switch segments[index + 1] {
-                    case .route: result += " "
+                    case .route, .accessibilityMarker: result += " "
                     case let .literal(next):
                         if let first = next.first, first.isLetter || first.isNumber {
                             result += " "
