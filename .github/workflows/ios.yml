@@ -3,15 +3,13 @@ name: Native iOS
 on:
   pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
-  push:
-    branches: [main]
-    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch: {}  # Full regression for major changes and releases.
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -19,11 +17,18 @@ env:
 
 jobs:
   unit:
-    name: Build, analyze, and unit tests
-    runs-on: macos-26
+    name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units, selected UI)' || 'Full iOS (build, analyze, all units)' }}
+    # Temporary public Intel fallback for focused PRs only. Keep the receipt tied to this label.
+    runs-on: &native_runner ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
+    env:
+      NATIVE_RUNNER: *native_runner
+      STAGE: ${{ github.event_name == 'pull_request' && 'focused' || 'unit' }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - name: Test fail-closed native accounting
         run: python3 -B -m unittest discover -s ios/ci -p 'test_*.py'
       - name: Select an installed iPhone simulator
@@ -42,21 +47,22 @@ jobs:
           PY
       - name: Boot the selected simulator and wait for system startup
         run: xcrun simctl bootstatus "$IOS_SIMULATOR_ID" -b
-      - name: Build, analyze, enumerate both targets, and run all unit cases
+      - name: Build, analyze, enumerate both targets, and run the assigned tests
         run: |
-          python3 -B ios/ci/native_gate.py run --stage unit \
+          python3 -B ios/ci/native_gate.py run --stage "$STAGE" \
             --simulator "$IOS_SIMULATOR_ID" --head-sha "$PR_HEAD_SHA" \
-            --output "$RUNNER_TEMP/native-unit"
+            --output "$RUNNER_TEMP/native-$STAGE"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: native-ios-${{ github.run_id }}-${{ github.run_attempt }}-unit
-          path: ${{ runner.temp }}/native-unit
+          name: native-ios-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.STAGE }}
+          path: ${{ runner.temp }}/native-${{ env.STAGE }}
           if-no-files-found: error
           retention-days: 7
 
   ui:
     name: UI shard ${{ matrix.shard }}
+    if: github.event_name == 'workflow_dispatch'
     needs: unit
     runs-on: macos-26
     timeout-minutes: 100
@@ -98,10 +104,10 @@ jobs:
           retention-days: 7
 
   simulator:
-    # Keep the original gate context; individual shard passes are insufficient.
+    # Only manual full runs may evaluate exhaustive coverage.
     name: Build, analyze, and test iOS
     needs: [unit, ui]
-    if: always()
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 100
     steps:

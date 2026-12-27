@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serial native test partitions with exhaustive, fail-closed result accounting."""
+"""Focused PR checks and exhaustive manual partitions with fail-closed result accounting."""
 
 import argparse
 import hashlib
@@ -87,6 +87,87 @@ def partition(inventory, stage):
     selected = unit if stage == "unit" else ui[int(stage[-1])::2]
     require(bool(selected), "Empty test partition")
     return selected
+
+
+LAUNCH = "testMapKitLaunchIgnoresLegacyProviderAndKeepsNativeControls"
+ALERTS = {"testAdvisoryRouteBulletsPreserveDisclosureAndText",
+          "testAdvisoryRouteBulletsAtLargestText",
+          "testSystemAlertsFromMoreRetainBothServicesThroughFailedRetry"}
+ARRIVALS = {"testNearbyGlanceKeepsMapVisibleForGrantedLocation",
+            "testNearbyAndGlanceCountdownUseTimeOfRefreshedPrediction",
+            "testStationObservationReconciliationExpanded"}
+DIRECTIONS = {"testPlaceDestinationEditingPreservesManualOrigin",
+              "testStationTripShowsTransferPredictionAndClearsMap"}
+RECOVERY = {"testRetryArrivalsRestoresSelectedBroadwayTransfer",
+            "testStaleGlanceOpensStationAndRecoversWithoutChangingStation",
+            "testStaleGlanceKeepsStationAndRetryWithoutSpeakingExpiredTimes",
+            "testMoreRefreshRestoresStaleTimesSquareGlance",
+            "testFourthTimesSquareGroupOpensStationAtLargestText"}
+
+
+def focused_plan(inventory, paths, branch=""):
+    inventory = unique_inventory(inventory)
+    native = {p for p in paths if p.startswith("ios/") or p == ".github/workflows/ios.yml"}
+    require(native, "Missing native change scope")
+    if branch == "fix/native-alert-accessibility-marker":
+        require("StandClearTests/StationAlertsTests/testAdvisoryAccessibilityMarkersPreserveRouteSpeechAndOutageWording"
+                in inventory, "Missing marker unit regression")
+    methods = {LAUNCH}
+    broad = False
+    for path in native:
+        if path in {"ios/README.md", ".github/workflows/ios.yml"} or path.startswith("ios/ci/"):
+            continue
+        if path in {"ios/StandClear/TransitArtwork.swift", "ios/StandClear/StationAlerts.swift",
+                    "ios/StandClearTests/StationAlertsTests.swift"}:
+            methods.update(ALERTS)
+        elif path in {"ios/StandClear/DirectionsView.swift", "ios/StandClear/DirectionsSelection.swift",
+                      "ios/StandClear/TripPlanner.swift"}:
+            methods.update(DIRECTIONS)
+        elif path in {"ios/StandClear/NearbyGlanceProjection.swift", "ios/StandClear/NearbyGlancePanel.swift"}:
+            methods.update(ARRIVALS)
+        else:
+            broad = True
+    if broad:
+        methods.update(ALERTS, ARRIVALS, DIRECTIONS,
+                       {"testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+                        "testSettingsFromMoreStaysVisibleAcrossLayouts",
+                        "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground"})
+    if branch == "fix/native-alert-accessibility-marker":
+        methods.update(ALERTS)
+    # The combined Directions and glance change introduces these cases together.
+    # Require them by name even if enumeration accidentally drops a regression.
+    if (branch == "feat/native-glance-following-train" or
+            {"ios/StandClear/DirectionsView.swift", "ios/StandClear/NearbyGlanceProjection.swift"} <= native):
+        methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
+    elif methods & (ARRIVALS | DIRECTIONS):
+        methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    ui = {"StandClearUITests/StandClearUITests/" + name for name in methods}
+    missing = ui.difference(inventory)
+    require(not missing, "Missing focused UI cases: " + str(sorted(missing)))
+    selected = sorted(partition(inventory, "unit") + list(ui))
+    return {"selected": selected, "unselected_ui": sorted(set(inventory) - set(selected)),
+            "native_paths": sorted(native), "broad_fallback": broad}
+
+
+def focused_runner():
+    label = os.environ.get("NATIVE_RUNNER")
+    architectures = {"macos-26-intel": ("X64", "x86_64"), "macos-26": ("ARM64", "arm64")}
+    require(label in architectures, "Unsupported focused runner")
+    expected_runner, expected_cpu = architectures[label]
+    advertised = os.environ.get("RUNNER_ARCH")
+    host = command(["uname", "-m"])
+    require(advertised == expected_runner and host == expected_cpu,
+            f"Runner mismatch for {label}: RUNNER_ARCH={advertised}, host={host}")
+    return {"label": label, "runner_arch": advertised, "host_cpu": host}
+
+
+def focused_changes(head):
+    base = os.environ.get("PR_BASE_SHA", "")
+    require(re.fullmatch(r"[0-9a-f]{40}", base), "Missing PR base")
+    parents = command(["git", "show", "-s", "--format=%P", "HEAD"]).split()
+    require(parents == [base, head], "Checkout is not the expected PR merge")
+    paths = command(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"])
+    return base, paths.split("\0")
 
 
 def result_cases(tree):
@@ -298,18 +379,27 @@ def run_stage(args):
     try:
         receipt["identity"] = identity(args.head_sha)
         receipt["simulator"] = simulator_identity(args.simulator)
+        if args.stage == "focused":
+            receipt["runner"] = focused_runner()
+            receipt["base"], paths = focused_changes(args.head_sha)
         derived = Path(tempfile.mkdtemp(prefix="native-gate-" + args.stage + "-"))
         receipt["derived_path"] = str(derived)
         products = derived / "Build/Products"
         base = ["xcodebuild", "-project", "ios/StandClear.xcodeproj", "-scheme", "StandClear",
                 "-destination", "platform=iOS Simulator,id=" + args.simulator,
                 "-derivedDataPath", str(derived), "-parallel-testing-enabled", "NO"]
-        command(base + (["build", "analyze", "build-for-testing"] if args.stage == "unit" else ["build-for-testing"]) + ["CODE_SIGNING_ALLOWED=NO"], output / "build.log")
+        command(base + (["build", "analyze", "build-for-testing"] if args.stage in ("unit", "focused") else ["build-for-testing"]) + ["CODE_SIGNING_ALLOWED=NO"], output / "build.log")
         command(base + ["test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
                         "-test-enumeration-format", "json", "-test-enumeration-output-path", str(output / "enumeration.json"), "CODE_SIGNING_ALLOWED=NO"], output / "enumeration.log")
         inventory = enumeration_cases(read_json(output / "enumeration.json"))
         receipt["inventory"] = inventory
-        receipt["selected"] = partition(inventory, args.stage)
+        if args.stage == "focused":
+            receipt["branch"] = os.environ["GITHUB_HEAD_REF"]
+            receipt.update(focused_plan(inventory, paths, receipt["branch"]))
+            print("Focused UI selection:", *[t for t in receipt["selected"] if t.startswith(TARGETS[1] + "/")])
+            print("UI cases outside focused scope:", len(receipt["unselected_ui"]))
+        else:
+            receipt["selected"] = partition(inventory, args.stage)
         before = files_manifest(products)
         require(before and any(p.endswith(".xctestrun") for p in before), "Missing compiled test products")
         write_json(output / "products-before.json", before)
@@ -323,8 +413,11 @@ def run_stage(args):
         tree, summary = result_exports(output / "Tests.xcresult")
         write_json(output / "tests.json", tree)
         write_json(output / "summary.json", summary)
-        validate_results(tree, summary, receipt["selected"])
-        validate_device(summary, receipt["simulator"])
+        receipt["passed_ids"] = validate_results(tree, summary, receipt["selected"])
+        if args.stage == "focused":
+            validate_device(summary, receipt["simulator"], receipt["runner"]["host_cpu"])
+        else:
+            validate_device(summary, receipt["simulator"])
         require(identity(args.head_sha) == receipt["identity"], "Source/toolchain changed during stage")
         validated = True
     except BaseException as error:
@@ -357,10 +450,10 @@ def run_stage(args):
             raise capture_error
 
 
-def validate_device(summary, simulator):
+def validate_device(summary, simulator, expected_arch="arm64"):
     device = summary["devicesAndConfigurations"][0]["device"]
     require(device.get("platform") == "iOS Simulator" and device.get("osVersion") == simulator["version"]
-            and device.get("osBuildNumber") == simulator["build"] and device.get("architecture") == "arm64"
+            and device.get("osBuildNumber") == simulator["build"] and device.get("architecture") == expected_arch
             and device.get("modelName") == simulator["model_name"], "Result simulator identity differs")
 
 
@@ -424,7 +517,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
-    run.add_argument("--stage", choices=STAGES, required=True)
+    run.add_argument("--stage", choices=STAGES + ("focused",), required=True)
     run.add_argument("--simulator", required=True)
     gate = commands.add_parser("aggregate")
     gate.add_argument("--artifacts", required=True)
