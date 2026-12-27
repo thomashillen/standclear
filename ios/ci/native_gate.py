@@ -149,6 +149,18 @@ def focused_plan(inventory, paths, branch=""):
             "native_paths": sorted(native), "broad_fallback": broad}
 
 
+def focused_runner():
+    label = os.environ.get("NATIVE_RUNNER")
+    architectures = {"macos-26-intel": ("X64", "x86_64"), "macos-26": ("ARM64", "arm64")}
+    require(label in architectures, "Unsupported focused runner")
+    expected_runner, expected_cpu = architectures[label]
+    advertised = os.environ.get("RUNNER_ARCH")
+    host = command(["uname", "-m"])
+    require(advertised == expected_runner and host == expected_cpu,
+            f"Runner mismatch for {label}: RUNNER_ARCH={advertised}, host={host}")
+    return {"label": label, "runner_arch": advertised, "host_cpu": host}
+
+
 def focused_changes(head):
     base = os.environ.get("PR_BASE_SHA", "")
     require(re.fullmatch(r"[0-9a-f]{40}", base), "Missing PR base")
@@ -368,6 +380,7 @@ def run_stage(args):
         receipt["identity"] = identity(args.head_sha)
         receipt["simulator"] = simulator_identity(args.simulator)
         if args.stage == "focused":
+            receipt["runner"] = focused_runner()
             receipt["base"], paths = focused_changes(args.head_sha)
         derived = Path(tempfile.mkdtemp(prefix="native-gate-" + args.stage + "-"))
         receipt["derived_path"] = str(derived)
@@ -401,7 +414,10 @@ def run_stage(args):
         write_json(output / "tests.json", tree)
         write_json(output / "summary.json", summary)
         receipt["passed_ids"] = validate_results(tree, summary, receipt["selected"])
-        validate_device(summary, receipt["simulator"])
+        if args.stage == "focused":
+            validate_device(summary, receipt["simulator"], receipt["runner"]["host_cpu"])
+        else:
+            validate_device(summary, receipt["simulator"])
         require(identity(args.head_sha) == receipt["identity"], "Source/toolchain changed during stage")
         validated = True
     except BaseException as error:
@@ -434,10 +450,10 @@ def run_stage(args):
             raise capture_error
 
 
-def validate_device(summary, simulator):
+def validate_device(summary, simulator, expected_arch="arm64"):
     device = summary["devicesAndConfigurations"][0]["device"]
     require(device.get("platform") == "iOS Simulator" and device.get("osVersion") == simulator["version"]
-            and device.get("osBuildNumber") == simulator["build"] and device.get("architecture") == "arm64"
+            and device.get("osBuildNumber") == simulator["build"] and device.get("architecture") == expected_arch
             and device.get("modelName") == simulator["model_name"], "Result simulator identity differs")
 
 
