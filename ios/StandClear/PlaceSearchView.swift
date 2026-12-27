@@ -181,9 +181,16 @@ final class PlaceSearchMemory {
     }
 }
 
+enum SearchStationSection: String {
+    case favorite = "searchFavoriteStation"
+    case recent = "recentStation"
+    case result = "station"
+}
+
 /// A single results list. Station filtering is local and independent of MapKit.
 struct PlaceSearchView<StationRow: View>: View {
     let store: TransitStore
+    let favoriteStations: FavoriteStations
     let recentStations: RecentStations
     let recentPlaces: RecentPlaces
     let savedPlaces: SavedPlaces
@@ -192,7 +199,7 @@ struct PlaceSearchView<StationRow: View>: View {
     let openStation: (Station) -> Void
     @Binding var query: String
     let clearFocus: () -> Void
-    let stationRow: (Station, Bool) -> StationRow
+    let stationRow: (Station, SearchStationSection) -> StationRow
 
     @Environment(\.scenePhase) private var scenePhase
     private let service = PlaceService()
@@ -209,43 +216,34 @@ struct PlaceSearchView<StationRow: View>: View {
     var body: some View {
         let text = request.text
         let stations = Transit.searchStations(store.stations, query: text)
+        let favorites = text.isEmpty ? favoriteStations.resolved(in: store.stations) : []
         let recent = text.isEmpty ? recentStations.resolved(in: store.stations) : []
         List {
             if text.isEmpty, !savedPlaces.destinations.isEmpty {
-                Section("Saved places") {
-                    ForEach(SavedPlaces.Anchor.allCases, id: \.self) { anchor in
-                        if let destination = savedPlaces.destinations[anchor.rawValue] {
-                            HStack {
-                                Button {
-                                    clearFocus()
-                                    switch destination {
-                                    case let .place(place): openPlace(place)
-                                    case let .station(id):
-                                        if let station = store.stations.first(where: { $0.id == id }) {
-                                            openStation(station)
-                                        }
-                                    }
-                                } label: {
-                                    Label {
-                                        savedDestinationLabel(anchor: anchor, destination: destination)
-                                    } icon: { Image(systemName: anchor.symbol) }
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("savedPlace-\(anchor.rawValue)")
-                                .disabled(!canOpen(destination))
-                                Menu {
-                                    Button("Remove \(anchor.rawValue)", role: .destructive) {
-                                        savedPlaces.set(nil, for: anchor)
-                                    }
-                                } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
-                                    .accessibilityLabel("Manage \(anchor.rawValue)")
-                            }
+                Section("Home and Work") {
+                    if savedPlaces.destinations.count == 1 {
+                        savedRows
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) { savedRows }
+                                .fixedSize(horizontal: true, vertical: false)
+                            VStack(spacing: 8) { savedRows }
                         }
                     }
                 }
                 .listRowBackground(Color.clear)
+            }
+            if !favorites.isEmpty {
+                Section("Favorite stations") {
+                    ForEach(favorites.prefix(3)) { stationRow($0, .favorite) }
+                    if favorites.count > 3 {
+                        DisclosureGroup("More favorite stations") {
+                            ForEach(favorites.dropFirst(3)) { stationRow($0, .favorite) }
+                        }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             if text.isEmpty, !recentPlaces.places.isEmpty {
                 Section {
@@ -269,7 +267,12 @@ struct PlaceSearchView<StationRow: View>: View {
             }
             if !recent.isEmpty {
                 Section {
-                    ForEach(recent) { station in stationRow(station, true) }
+                    ForEach(recent.prefix(3)) { stationRow($0, .recent) }
+                    if recent.count > 3 {
+                        DisclosureGroup("More recent stations") {
+                            ForEach(recent.dropFirst(3)) { stationRow($0, .recent) }
+                        }
+                    }
                 } header: {
                     HStack {
                         Text("Recent stations")
@@ -283,13 +286,13 @@ struct PlaceSearchView<StationRow: View>: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             if text.count >= 2 {
-                Section("Addresses and places") {
+                Section("Trips to addresses and places") {
                     places(for: text)
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
-            Section("Stations") {
+            Section("Station arrivals") {
                 if store.loading {
                     ProgressView("Loading stations…")
                 }
@@ -299,7 +302,7 @@ struct PlaceSearchView<StationRow: View>: View {
                 } else if stations.isEmpty, !store.loading {
                     Text("No matching stations").foregroundStyle(.secondary)
                 }
-                ForEach(stations) { station in stationRow(station, false) }
+                ForEach(stations) { station in stationRow(station, .result) }
             }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -327,6 +330,40 @@ struct PlaceSearchView<StationRow: View>: View {
         }
     }
 
+    private var savedRows: some View {
+        ForEach(SavedPlaces.Anchor.allCases, id: \.self) { anchor in
+            if let destination = savedPlaces.destinations[anchor.rawValue] {
+                HStack {
+                    Button {
+                        clearFocus()
+                        switch destination {
+                        case let .place(place): openPlace(place)
+                        case let .station(id):
+                            if let station = store.stations.first(where: { $0.id == id }) {
+                                openStation(station)
+                            }
+                        }
+                    } label: {
+                        Label {
+                            savedDestinationLabel(anchor: anchor, destination: destination)
+                        } icon: { Image(systemName: anchor.symbol) }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("savedPlace-\(anchor.rawValue)")
+                    .disabled(!canOpen(destination))
+                    Menu {
+                        Button("Remove \(anchor.rawValue)", role: .destructive) {
+                            savedPlaces.set(nil, for: anchor)
+                        }
+                    } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
+                        .accessibilityLabel("Manage \(anchor.rawValue)")
+                }
+            }
+        }
+    }
+
     private func savedName(_ destination: SavedPlaces.Destination) -> String {
         switch destination {
         case let .place(place): place.name
@@ -339,7 +376,10 @@ struct PlaceSearchView<StationRow: View>: View {
                                                      destination: SavedPlaces.Destination) -> some View
     {
         VStack(alignment: .leading, spacing: 4) {
-            Text(anchor.rawValue)
+            switch destination {
+            case .place: Text("\(anchor.rawValue) · Plan trip")
+            case .station: Text("\(anchor.rawValue) · Arrivals")
+            }
             Text(savedName(destination)).font(.subheadline).foregroundStyle(.secondary)
             if case let .station(id) = destination,
                let station = store.stations.first(where: { $0.id == id })

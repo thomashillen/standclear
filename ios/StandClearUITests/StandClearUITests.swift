@@ -2407,6 +2407,32 @@ final class StandClearUITests: XCTestCase {
         detail.staticTexts["Wall St"].tap()
         detail.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(shortcut.waitForNonExistence(timeout: 5))
+
+        // Empty Search must retain the starred station independently of Home and history.
+        let searchList = app.collectionViews["stationList"]
+        let savedStation = searchList.buttons["searchFavoriteStation-419"]
+        let recentStation = searchList.buttons["recentStation-419"]
+        let clearStations = app.buttons["clearRecentStations"]
+        XCTAssertTrue(recentStation.waitForExistence(timeout: 10))
+        XCTAssertTrue(clearStations.waitForExistence(timeout: 5))
+        clearStations.tap()
+        XCTAssertTrue(recentStation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(clearStations.waitForNonExistence(timeout: 5))
+        if !savedStation.exists {
+            searchList.buttons["More favorite stations"].tap()
+        }
+        XCTAssertTrue(savedStation.waitForExistence(timeout: 5))
+        XCTAssertTrue(savedStation.label.contains("Wall St"))
+        let searchCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        searchCapture.name = "Favorite Wall St in Search after clearing recent stations"
+        searchCapture.lifetime = .keepAlways
+        add(searchCapture)
+        savedStation.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Search must open the saved 4 station, not Wall St 230")
+        detail.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         let nearby = app.buttons["nearbyButton"]
         XCTAssertTrue(nearby.waitForExistence(timeout: 15))
