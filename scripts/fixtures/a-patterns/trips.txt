@@ -1,0 +1,6 @@
+route_id,trip_id,service_id,trip_headsign,direction_id,shape_id
+A,BFA26GEN-A047-Saturday-00_001150_A..S74R,Saturday,Far Rockaway-Mott Av,1,A..S74R
+A,BFA26GEN-A047-Saturday-00_028650_A..S43R,Saturday,Ozone Park-Lefferts Blvd,1,A..S43R
+A,BFA26GEN-A047-Saturday-00_072950_A..S58R,Saturday,Far Rockaway-Mott Av,1,A..S58R
+A,BFA26GEN-A047-Saturday-00_073950_A..S57R,Saturday,Ozone Park-Lefferts Blvd,1,A..S57R
+A,BFA26GEN-A047-Saturday-00_133700_A..N09R,Saturday,Inwood-207 St,0,A..N09R
