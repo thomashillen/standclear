@@ -1382,10 +1382,23 @@ final class StandClearUITests: XCTestCase {
             dragRouteSheet(in: app, to: 0.12)
         }
         // Nearby has only medium and large. Hosted UIKit announces large as Expanded.
-        let largeDetent = NSPredicate(format: "value == %@ OR value == %@", "Expanded", "Full screen")
-        let full = XCTNSPredicateExpectation(predicate: largeDetent, object: grabber)
-        XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
-                       "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
+        // Sample immediately. A predicate wait can spend the first second scheduling
+        // its initial query. Count only a completed observation inside the same budget.
+        let detentDeadline = ProcessInfo.processInfo.systemUptime + 5
+        var observedDetent: String?
+        var expandedInTime = false
+        while ProcessInfo.processInfo.systemUptime < detentDeadline {
+            observedDetent = grabber.value as? String
+            let remaining = detentDeadline - ProcessInfo.processInfo.systemUptime
+            guard remaining >= 0 else { break }
+            if observedDetent == "Expanded" || observedDetent == "Full screen" {
+                expandedInTime = true
+                break
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: min(0.1, remaining)))
+        }
+        XCTAssertTrue(expandedInTime,
+                      "Nearby detent before=\(initialDetent ?? "unknown") after=\(observedDetent ?? "unknown")")
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].exists, "Expanding Nearby must not open a station")
         XCTAssertFalse(app.collectionViews["stationArrivalsList"].exists)
         // Scope live-row queries to the list; resolving labels across the map

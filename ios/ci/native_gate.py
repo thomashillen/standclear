@@ -141,6 +141,8 @@ def focused_plan(inventory, paths, branch=""):
         methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
     elif methods & (ARRIVALS | DIRECTIONS):
         methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    if "ios/StandClear/PlaceSearchView.swift" in native:
+        methods.add("testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation")
     ui = {"StandClearUITests/StandClearUITests/" + name for name in methods}
     missing = ui.difference(inventory)
     require(not missing, "Missing focused UI cases: " + str(sorted(missing)))

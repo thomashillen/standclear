@@ -83,6 +83,21 @@ class FocusedTests(unittest.TestCase):
             gate.validate_receipt(dict(alerts, schema=1, complete=True, stage="focused",
                                        inventory=sorted(self.inventory), identity=IDENTITY, xcodebuild_exit=0), IDENTITY)
 
+    def test_search_adds_favorite_without_replacing_broad_coverage(self):
+        extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+                 "testSettingsFromMoreStaysVisibleAcrossLayouts",
+                 "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground"]
+        inventory = self.inventory + [self.prefix + name for name in extra]
+        favorite = self.prefix + "testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation"
+        paths = ["ios/StandClear/StationBrowser.swift", "ios/StandClearUITests/StandClearUITests.swift"]
+        baseline = gate.focused_plan(inventory + [favorite], paths)
+        paths.append("ios/StandClear/PlaceSearchView.swift")
+        plan = gate.focused_plan(inventory + [favorite], paths)
+        self.assertNotIn(favorite, baseline["selected"])
+        self.assertEqual(plan["selected"], sorted(baseline["selected"] + [favorite]))
+        with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
+            gate.focused_plan(inventory, paths)
+
     def test_marker_unit_is_required_on_its_branch(self):
         branch = "fix/native-alert-accessibility-marker"
         paths = ["ios/StandClear/TransitArtwork.swift"]
