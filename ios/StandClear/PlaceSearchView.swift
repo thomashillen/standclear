@@ -398,6 +398,9 @@ struct PlaceSearchView<StationRow: View>: View {
                let station = store.stations.first(where: { $0.id == id })
             {
                 RouteBadgeGroup(routes: station.routes)
+                if let note = station.scheduleNote(at: .now) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

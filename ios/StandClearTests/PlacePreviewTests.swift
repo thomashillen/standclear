@@ -3,6 +3,23 @@ import CoreLocation
 import XCTest
 
 final class PlacePreviewTests: XCTestCase {
+    func testUnsupportedStationsDoNotConsumeRailCandidateSlots() {
+        let board = stop("board", latitude: 40.781)
+        let exit = stop("exit", latitude: 40.741, index: 1)
+        let line = SubwayLine(id: "4", routeId: "4", color: "009952", stops: [board, exit], shape: [])
+        let starts = (0..<4).map { station(stop("start\($0)", latitude: 40.78)) }
+        let ends = (0..<6).map { station(stop("end\($0)", latitude: 40.74)) }
+        let stations = starts + ends + [station(board), station(exit)]
+        let target = ends[0].stop.coordinate
+        let location = starts[0].stop.coordinate
+        guard case let .routes(routes) = PlaceRouting.options(to: target, from: nil, location: location, stations: stations, lines: [line])
+        else { return XCTFail("Reachable stations should survive both limits") }
+        XCTAssertEqual(routes.first?.ride?.boarding.id, board.id)
+        XCTAssertEqual(routes.first?.ride?.alighting.id, exit.id)
+        guard case .noConnection = PlaceRouting.options(to: target, from: starts[0], location: location, stations: stations, lines: [line])
+        else { return XCTFail("A manual station must never be replaced") }
+    }
+
     func testNearestReachableDestinationUsesActualBoardingAndAlightingStops() {
         let board = stop("board-platform", latitude: 40.77, index: 0)
         let exit = stop("exit-platform", latitude: 40.75, index: 1)

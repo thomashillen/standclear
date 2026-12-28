@@ -107,7 +107,7 @@ final class TransitStore {
             guard active, current == generation, requestID == linesRequestID else { return }
             try Task.checkCancellation()
             let loadedLines = data.lines.values.sorted { $0.routeId < $1.routeId }
-            let loadedStations = Transit.stations(loadedLines)
+            let loadedStations = Transit.stations(loadedLines, catalog: data.stationCatalog)
             guard !loadedStations.isEmpty else { throw URLError(.cannotParseResponse) }
             lines = loadedLines
             stations = loadedStations
@@ -535,7 +535,26 @@ final class TransitStore {
                         ("S09", "Tottenville", 40.512764, -74.251961),
                     ])
                 }
-                payload = ["lines": lines]
+                if ProcessInfo.processInfo.arguments.contains("--ui-test-scheduled-catalog") {
+                    lines["A"] = line(id: "A", color: "#0062CF", stops: [
+                        ("A61", "Rockaway Blvd", 40.680429, -73.843853),
+                        ("H01", "Aqueduct Racetrack", 40.672097, -73.835919),
+                    ])
+                    var parents: [[String: Any]] = []
+                    for (route, pattern) in lines {
+                        for var stop in pattern["stops"] as? [[String: Any]] ?? [] {
+                            stop["routeDays"] = [route: 127]
+                            parents.append(stop)
+                        }
+                    }
+                    parents.append(["id": "A65", "name": "Ozone Park-Lefferts Blvd", "lat": 40.685951,
+                                    "lng": -73.825798, "routeDays": ["A": 127]])
+                    let catalog: [String: Any] = ["version": 1, "feedVersion": "fixture", "start": "20261101",
+                                                  "end": "20270515", "stations": parents]
+                    payload = ["lines": lines, "stationCatalog": catalog]
+                } else {
+                    payload = ["lines": lines]
+                }
             case "api/alerts":
                 let recovery = ProcessInfo.processInfo.arguments.contains("--ui-test-alert-recovery")
                 let response = recovery ? alertRecovery.response(afterRetry: alertRetryID) : .current

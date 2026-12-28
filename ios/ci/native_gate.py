@@ -129,7 +129,11 @@ def focused_plan(inventory, paths, branch=""):
             broad = True
     if any(path.startswith("ios/StandClear/Assets.xcassets/AScheduledStops.dataset/") for path in native):
         methods.add("testScheduledABranchesDistinguishStopsAndOpenFarRockaway")
-    if {"ios/StandClear/StationBrowser.swift", "ios/StandClear/StationAlerts.swift"} <= native:
+    catalog = {"ios/StandClear/StationBrowser.swift", "ios/StandClear/TransitModels.swift",
+               "ios/StandClear/TransitStore.swift"} <= native
+    if catalog:
+        methods.add("testScheduledLeffertsSearchOpensWithoutInventingPredictions")
+    if catalog or {"ios/StandClear/StationBrowser.swift", "ios/StandClear/StationAlerts.swift"} <= native:
         methods.update({"testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts",
                         "testBusyStationArrivalGroupsExpandIndependently",
                         "testStationDensityAtLargestAccessibilityText",

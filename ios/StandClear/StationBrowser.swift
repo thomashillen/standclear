@@ -315,6 +315,9 @@ struct StationBrowser: View {
                     }
                 }
             }
+            if let note = station.scheduleNote(at: .now) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
@@ -394,7 +397,9 @@ struct StationArrivals: View {
             let now = Date.now
             let fresh = !store.feedError && store.snapshot?.isFresh(at: now) == true
             let groups = fresh ? StationArrivalGroup.groups(Transit.arrivals(for: station, snapshot: store.snapshot, now: now)) : []
-            let caveat = "MTA predictions may change. Missing predictions do not mean no service. Partial upstream outages may omit routes."
+            let caveat = (station.scheduleNote(at: now).map { $0 + ". " } ?? "")
+                + (station.catalogOnly ? "Subway routing unavailable for this station. " : "Routing covers representative trips only. ")
+                + "MTA predictions may change. Missing predictions do not mean no service. Partial upstream outages may omit routes."
             List {
                 // Keep disclosure identity stable as predictions expire or recover.
                 stationAdvisories(now)

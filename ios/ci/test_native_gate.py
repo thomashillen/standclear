@@ -137,6 +137,13 @@ class FocusedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
             gate.focused_plan(inventory[:-1], paths)
 
+        catalog = self.prefix + "testScheduledLeffertsSearchOpensWithoutInventingPredictions"
+        paths = [paths[0], "ios/StandClear/TransitModels.swift", "ios/StandClear/TransitStore.swift"]
+        with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
+            gate.focused_plan(inventory, paths)
+        self.assertEqual(gate.focused_plan(inventory + [catalog], paths)["selected"],
+                         sorted(baseline["selected"] + cases + [catalog]))
+
     def test_marker_unit_is_required_on_its_branch(self):
         branch = "fix/native-alert-accessibility-marker"
         paths = ["ios/StandClear/TransitArtwork.swift"]

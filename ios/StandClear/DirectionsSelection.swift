@@ -31,7 +31,7 @@ struct DirectionsSelection: Equatable {
         guard originID == nil, let coordinate, Self.valid(coordinate) else { return }
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let nearest = stations.compactMap { station -> (station: Station, meters: Double)? in
-            guard Self.valid(station.stop.coordinate) else { return nil }
+            guard !station.catalogOnly, Self.valid(station.stop.coordinate) else { return nil }
             let meters = location.distance(from: CLLocation(latitude: station.stop.lat, longitude: station.stop.lng))
             guard meters <= 900 else { return nil }
             return (station, meters)
