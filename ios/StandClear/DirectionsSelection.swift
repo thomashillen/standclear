@@ -28,7 +28,13 @@ struct DirectionsSelection: Equatable {
     /// A one-time station suggestion, not a live location endpoint or walking
     /// route. Call only for an explicit directions action with a usable fix.
     mutating func suggestOrigin(stations: [Station], coordinate: CLLocationCoordinate2D?) {
-        guard originID == nil, let coordinate, Self.valid(coordinate) else { return }
+        guard originID == nil else { return }
+        _ = replaceOriginFromLocation(stations: stations, coordinate: coordinate)
+    }
+
+    /// Only an explicit picker action may replace a previous choice.
+    mutating func replaceOriginFromLocation(stations: [Station], coordinate: CLLocationCoordinate2D?) -> Bool {
+        guard let coordinate, Self.valid(coordinate) else { return false }
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let nearest = stations.compactMap { station -> (station: Station, meters: Double)? in
             guard !station.catalogOnly, Self.valid(station.stop.coordinate) else { return nil }
@@ -38,9 +44,10 @@ struct DirectionsSelection: Equatable {
         }.min {
             $0.meters == $1.meters ? $0.station.id < $1.station.id : $0.meters < $1.meters
         }
-        guard let nearest else { return }
+        guard let nearest else { return false }
         originID = nearest.station.id
         originWasSuggested = true
+        return true
     }
 
     private static func valid(_ coordinate: CLLocationCoordinate2D) -> Bool {

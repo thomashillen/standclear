@@ -154,6 +154,13 @@ def focused_plan(inventory, paths, branch=""):
         methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
     elif methods & (ARRIVALS | DIRECTIONS):
         methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    if {"ios/StandClear/DirectionsSelection.swift", "ios/StandClear/StationBrowser.swift"} <= native:
+        methods.update({"testDirectionsFavoritesAndExplicitNearbyOrigin", "testDeniedNearbyOriginKeepsManualChoice",
+                        "testExpandedStationSearchDirectionsHere", "testDirectionsHereSuggestsEditableNearbyOrigin",
+                        "testStationDirectionsAndSwap", "testStationRouteCanRestoreStepsAfterShowingMap",
+                        "testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts",
+                        "testSavedHomeAndWorkUseSeparateSearchRows", "testScheduledLeffertsSearchOpensWithoutInventingPredictions",
+                        "testLTripShowsRideToEighthAvenueWithoutCompassLabel"})
     rides = {"ios/StandClear/DirectionsView.swift", "ios/StandClear/PlacePreview.swift"} <= native
     if rides:
         methods.update({"testLTripShowsRideToEighthAvenueWithoutCompassLabel",

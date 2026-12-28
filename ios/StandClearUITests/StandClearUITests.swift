@@ -5313,6 +5313,73 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testDirectionsFavoritesAndExplicitNearbyOrigin() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
+        defer { XCUIDevice.shared.location = nil }
+        app.launchArguments = ["--ui-test-fixture", "-favoriteStationIDs", "(\"629\",\"419\")"]
+        app.launch()
+        grantFreshMapLocation(in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].waitForExistence(timeout: 30))
+        app.buttons["moreButton"].tap()
+        moreAction(.directions, in: app)?.tap()
+        let from = app.buttons["originPicker"]
+        let to = app.buttons["destinationPicker"]
+        let nearby = app.buttons["chooseNearbyOrigin"]
+        XCTAssertTrue(to.waitForExistence(timeout: 10))
+        to.tap()
+        let wall = app.buttons["stationChoice-419"]
+        XCTAssertTrue(wall.waitForExistence(timeout: 5))
+        XCTAssertFalse(nearby.exists)
+        wall.tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        from.tap()
+        let manual = app.buttons["stationChoice-629"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "stationChoice-629").count, 1)
+        manual.tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        XCTAssertTrue(from.label.contains("59 St"))
+        from.tap()
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "From station with My Location and favorites"
+        capture.lifetime = .keepAlways
+        add(capture)
+        nearby.tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        XCTAssertTrue(from.label.contains("Times Sq"))
+        XCTAssertTrue(app.staticTexts["originSuggestion"].exists)
+        XCTAssertTrue(to.label.contains("Wall St"))
+    }
+
+    @MainActor
+    func testDeniedNearbyOriginKeepsManualChoice() {
+        let app = launchForMoreMenu(arguments: ["-favoriteStationIDs", "(\"419\")"])
+        app.buttons["moreButton"].tap()
+        moreAction(.directions, in: app)?.tap()
+        let from = app.buttons["originPicker"]
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        from.tap()
+        let wall = app.buttons["stationChoice-419"]
+        XCTAssertTrue(wall.waitForExistence(timeout: 5))
+        wall.tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        from.tap()
+        let nearby = app.buttons["chooseNearbyOrigin"]
+        XCTAssertTrue(nearby.waitForExistence(timeout: 5))
+        nearby.tap()
+        XCTAssertTrue(nearby.label.contains("Location access is off"))
+        XCTAssertTrue(app.searchFields["Search subway stations"].exists)
+        app.navigationBars["From station"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(from.waitForExistence(timeout: 5))
+        XCTAssertTrue(from.label.contains("Wall St"))
+    }
+
+    @MainActor
     func testLTripShowsRideToEighthAvenueWithoutCompassLabel() {
         let app = launchForMoreMenu(arguments: ["--ui-test-l-ride"])
         app.buttons["moreButton"].tap()
