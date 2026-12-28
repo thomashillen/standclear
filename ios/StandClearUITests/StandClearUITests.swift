@@ -5174,23 +5174,43 @@ final class StandClearUITests: XCTestCase {
     private func moreAction(_ action: MoreAction, in app: XCUIApplication,
                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
         let identified = app.buttons.matching(NSPredicate(format: "identifier == %@", action.rawValue))
-        let labeled = app.buttons.matching(NSPredicate(format: "label == %@", action.label))
         var result: XCUIElement?
+        var observation = "no sample"
+        let start = ProcessInfo.processInfo.systemUptime
         let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
-            let byID = identified.count > 0
-            let matches = byID ? identified : labeled
-            guard matches.count == 1 else { return false }
+            let idCount = identified.count
+            let byID = idCount > 0
+            let matches = byID ? identified : app.buttons.matching(NSPredicate(format: "label == %@", action.label))
+            let count = byID ? idCount : matches.count
+            observation = byID ? "idCount=\(idCount)" : "idCount=0 labelCount=\(count)"
+            guard count == 1 else { return false }
             let button = matches.element
-            guard let sample = try? button.snapshot(), sample.isEnabled,
-                  (byID ? sample.identifier == action.rawValue : sample.label == action.label),
-                  !sample.frame.isEmpty, !sample.frame.isInfinite,
-                  sample.frame.intersects(app.frame), button.isHittable else { return false }
+            do {
+                let sample = try button.snapshot()
+                let identity = byID ? sample.identifier == action.rawValue : sample.label == action.label
+                let frame = sample.frame
+                observation += " snapshot=ok enabled=\(sample.isEnabled) identity=\(identity) frame=\(frame)"
+                guard sample.isEnabled, identity, !frame.isEmpty, !frame.isInfinite else { return false }
+                let intersects = frame.intersects(app.frame)
+                observation += " intersects=\(intersects)"
+                guard intersects else { return false }
+                let hittable = button.isHittable
+                observation += " hittable=\(hittable)"
+                guard hittable else { return false }
+            } catch {
+                let failure = error as NSError
+                observation += " snapshotError=\(failure.domain)/\(failure.code)"
+                return false
+            }
             result = button
             return true
         } }
         let wait = XCTNSPredicateExpectation(predicate: ready, object: app)
-        guard XCTWaiter.wait(for: [wait], timeout: 5) == .completed, let result else {
-            XCTFail("Expected one visible, enabled, hittable More action: \(action.rawValue)", file: file, line: line)
+        let outcome = XCTWaiter.wait(for: [wait], timeout: 5)
+        guard outcome == .completed, let result else {
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            XCTFail("Expected one visible, enabled, hittable More action: \(action.rawValue) "
+                    + "wait=\(outcome) elapsed=\(elapsed)s last=\(observation)", file: file, line: line)
             return nil
         }
         return result
