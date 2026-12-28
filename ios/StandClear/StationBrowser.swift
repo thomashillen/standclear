@@ -653,7 +653,16 @@ private struct ArrivalFeedState: View {
             if store.feedError || store.snapshot?.isFresh(at: now) != true {
                 Text("Current predictions are unavailable. Try again shortly.")
                     .foregroundStyle(.secondary)
-                Button("Retry arrivals") { Task { await store.refresh() } }
+                if store.canRequestArrivalRetry(at: now) {
+                    Button { Task { await store.retryArrivals() } } label: {
+                        Text("Retry arrivals")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("stationRetryArrivals")
+                } else if store.isRefreshingArrivals {
+                    ProgressView("Updating arrivals")
+                }
             }
         }
     }

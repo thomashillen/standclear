@@ -129,6 +129,80 @@ final class TransitStoreTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 1)
     }
 
+    func testGlanceRetrySharesPendingPollAndRecoversFromStaleReport() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+        try await waitUntil { fixture.requestCount == 1 }
+        fixture.respond(generatedAt: generatedAt - 120_000)
+        try await waitUntil { store.canRetryArrivals(at: .now) }
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival predictions are stale")
+        store.stop()
+        XCTAssertFalse(store.canRetryArrivals(at: .now), "A stopped store cannot honor Retry")
+        XCTAssertFalse(store.isRefreshingArrivals, "Do not announce an update while polling is stopped")
+        await store.retryArrivals()
+        XCTAssertEqual(fixture.requestCount, 1)
+        let resumed = Task { await store.run() }
+        defer { resumed.cancel() }
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertTrue(store.isRefreshingArrivals, "The resumed poll should announce progress")
+
+        let poll = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+        var entered = false
+        let retry = Task {
+            entered = true
+            await store.retryArrivals()
+        }
+        try await waitUntil { entered }
+        guard fixture.requestCount == 2 else { return XCTFail("Retry duplicated the pending poll") }
+        fixture.respond(generatedAt: generatedAt)
+        await poll.value
+        await retry.value
+        XCTAssertEqual(fixture.requestCount, 2)
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival feed connected")
+        XCTAssertFalse(store.isRefreshingArrivals)
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
+    }
+
+    func testExplicitRetryFollowsStalePollWithOneFreshStationRequest() async throws {
+        let fixture = ResponseFixture()
+        let gate = PollingGate()
+        let (store, session) = makeStore(fixture, pollingSleep: gate.sleep)
+        let run = Task { await store.run() }
+        defer { run.cancel(); gate.cancel(); store.stop(); session.invalidateAndCancel() }
+
+        try await waitUntil { fixture.requestCount == 1 }
+        fixture.respond(generatedAt: generatedAt - 120_000)
+        try await waitUntil { gate.durations.count == 1 }
+        XCTAssertTrue(store.canRequestArrivalRetry(at: .now))
+        gate.advance()
+        try await waitUntil { fixture.requestCount == 2 }
+        XCTAssertTrue(store.isRefreshingArrivals)
+        XCTAssertTrue(store.canRequestArrivalRetry(at: .now))
+
+        let retry = Task { await store.retryArrivals() }
+        try await waitUntil { !store.canRequestArrivalRetry(at: .now) }
+        await store.retryArrivals()
+        XCTAssertEqual(fixture.requestCount, 2)
+        fixture.respond(generatedAt: generatedAt - 110_000)
+        try await waitUntil { fixture.requestCount == 3 && gate.durations.count == 2 }
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival predictions are stale")
+        XCTAssertFalse(store.canRequestArrivalRetry(at: .now))
+        fixture.respondTimesSquare(generatedAt: generatedAt)
+        await retry.value
+
+        let snapshot = try XCTUnwrap(store.snapshot)
+        XCTAssertTrue(snapshot.isFresh(at: .now))
+        XCTAssertEqual(snapshot.arrivals.filter { $0.stopId == "127" }.map(\.direction).sorted(), ["N", "S"])
+        XCTAssertFalse(store.isRefreshingArrivals)
+        XCTAssertEqual(fixture.requestCount, 3)
+        XCTAssertEqual(gate.durations, [.seconds(8), .seconds(8)])
+    }
+
     func testGlanceOffersRetryOnlyWhenAnUnhealthyFeedCanStartAnotherRequest() async throws {
         let fixture = ResponseFixture()
         let (store, session) = makeStore(fixture)
@@ -142,7 +216,7 @@ final class TransitStoreTests: XCTestCase {
         try await waitUntil { store.feedError }
         XCTAssertTrue(store.canRetryArrivals(at: .now))
 
-        let retry = Task { await store.refresh() }
+        let retry = Task { await store.retryArrivals() }
         try await waitUntil { fixture.requestCount == 2 }
         XCTAssertFalse(store.canRetryArrivals(at: .now))
         XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
@@ -213,6 +287,38 @@ final class TransitStoreTests: XCTestCase {
         try await waitUntil { store.motionSnapshotRevision != nil }
         XCTAssertEqual(store.snapshot?.generatedAt, generatedAt)
         XCTAssertFalse(store.feedError)
+    }
+
+    func testRetryKeepsFailureVisibleUntilAnArrivalReportIsAccepted() async throws {
+        let fixture = ResponseFixture()
+        let (store, session) = makeStore(fixture)
+        defer { session.invalidateAndCancel() }
+        let run = Task { await store.run() }
+        defer { run.cancel(); store.stop() }
+        try await waitUntil { fixture.requestCount == 1 }
+        fixture.respond(generatedAt: generatedAt)
+        try await waitUntil { store.snapshot != nil }
+
+        let failure = Task { await store.refresh() }
+        try await waitUntil { fixture.requestCount == 2 }
+        fixture.respond(generatedAt: generatedAt, statusCode: 503)
+        await failure.value
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let older = Task { await store.retryArrivals() }
+        try await waitUntil { fixture.requestCount == 3 }
+        fixture.respond(generatedAt: generatedAt - 1000)
+        await older.value
+        XCTAssertEqual(store.snapshot?.generatedAt, generatedAt)
+        XCTAssertEqual(store.feedLabel(at: .now), "Live arrivals unavailable")
+        XCTAssertTrue(store.canRetryArrivals(at: .now))
+
+        let recovery = Task { await store.retryArrivals() }
+        try await waitUntil { fixture.requestCount == 4 }
+        fixture.respond(generatedAt: generatedAt)
+        await recovery.value
+        XCTAssertEqual(store.feedLabel(at: .now), "Arrival feed connected")
+        XCTAssertFalse(store.canRetryArrivals(at: .now))
     }
 
     func testOlderSnapshotCannotReplaceNewerPredictions() async throws {
@@ -526,6 +632,19 @@ private final class ResponseFixture: @unchecked Sendable {
         let trains = includesTrain ? #"[{"id":"fixture-train","routeId":"1","direction":"S","progress":0.5,"prevStopId":"126","nextStopId":"127","status":"IN_TRANSIT_TO"}]"# : "[]"
         let data = Data("{\"generatedAt\":\(generatedAt),\"trains\":\(trains),\"arrivals\":[]}".utf8)
         respond(data: data, statusCode: statusCode)
+    }
+
+    func respondTimesSquare(generatedAt: Double) {
+        let arrivals = ["N", "S"].map { direction in
+            ["routeId": "1", "stopId": "127", "direction": direction,
+             "tripId": "fixture-\(direction)", "eta": generatedAt / 1000 + 180] as [String: Any]
+        }
+        let payload: [String: Any] = ["generatedAt": generatedAt, "trains": [], "arrivals": arrivals]
+        do {
+            respond(data: try JSONSerialization.data(withJSONObject: payload), statusCode: 200)
+        } catch {
+            XCTFail("Invalid Times Square fixture: \(error)")
+        }
     }
 
     func respondStatic(statusCode: Int = 200, empty: Bool = false) {

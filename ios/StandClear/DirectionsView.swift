@@ -347,7 +347,19 @@ private struct DeparturePredictionView: View {
                         ? "Current predictions unavailable."
                         : options.guidance(for: stop) ?? "No upcoming boarding prediction. This does not mean there is no service.")
                         .foregroundStyle(.secondary)
-                    Button("Retry arrivals") { Task { await store.refresh() } }
+                    if store.isRefreshingArrivals {
+                        ProgressView("Updating arrivals")
+                            .frame(minHeight: 44)
+                    } else {
+                        // Riders can also refresh a current feed with no confirmed departure.
+                        Button { Task { await store.retryArrivals() } } label: {
+                            Text("Retry arrivals")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("legRetryArrivals-\(leg.id)")
+                    }
                 }
             }
             .accessibilityElement(children: .contain)

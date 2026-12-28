@@ -22,6 +22,7 @@ final class TransitStore {
     var error: String?
     var feedError = false
     private var refreshTask: Task<Snapshot, Error>?
+    private var retryingArrivals = false
     private var refreshID = UUID()
     private var linesTask: Task<StaticData, Error>?
     private var linesRequestID = UUID()
@@ -121,11 +122,35 @@ final class TransitStore {
         active = false
         motionSnapshotRevision = nil
         generation += 1
+        retryingArrivals = false
         refreshTask?.cancel()
         refreshTask = nil
         linesTask?.cancel()
         linesTask = nil
         loading = false
+    }
+
+    func retryArrivals() async {
+        guard active, !retryingArrivals, !Task.isCancelled else { return }
+        let current = generation
+        let joinedPoll = refreshTask != nil
+        retryingArrivals = true
+        defer {
+            if current == generation { retryingArrivals = false }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+            // Background polls must never advance the stale-report fixture.
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals") {
+                NativeUITestFixture.arrivalsRetried = true
+            }
+        #endif
+        await refresh()
+        // A poll started before the tap may still carry the stale report.
+        // Share a successful recovery, otherwise make one serial request.
+        if joinedPoll, active, current == generation, !Task.isCancelled,
+           feedError || snapshot?.isFresh(at: motionDate) != true {
+            await refresh()
+        }
     }
 
     func refresh() async {
@@ -139,17 +164,17 @@ final class TransitStore {
         let requestID = refreshID
         do {
             let data = try await task.value
-            guard active, current == generation else { return }
+            guard active, current == generation, requestID == refreshID else { return }
             let now = motionDate
             guard data.hasValidTimestamp(at: now) else { throw URLError(.badServerResponse) }
             // A clock change or an invalid cached timestamp must not block recovery.
             if data.generatedAt >= (snapshot?.generatedAt ?? 0) || snapshot?.hasValidTimestamp(at: now) == false {
                 snapshot = data
                 motionSnapshotRevision = requestID
+                feedError = false
             }
-            feedError = false
         } catch {
-            if active, current == generation, !Task.isCancelled {
+            if active, current == generation, requestID == refreshID, !Task.isCancelled {
                 feedError = true
                 motionSnapshotRevision = nil
             }
@@ -178,8 +203,15 @@ final class TransitStore {
         }
     }
 
+    var isRefreshingArrivals: Bool { refreshTask != nil }
+
     func canRetryArrivals(at now: Date) -> Bool {
-        refreshTask == nil && (feedError || snapshot?.isFresh(at: now) == false)
+        refreshTask == nil && canRequestArrivalRetry(at: now)
+    }
+
+    // A rider can request recovery even while a background poll is running.
+    func canRequestArrivalRetry(at now: Date) -> Bool {
+        active && !retryingArrivals && (feedError || snapshot?.isFresh(at: now) == false)
     }
 
     func feedLabel(at now: Date) -> String {
@@ -365,6 +397,7 @@ final class TransitStore {
     private enum NativeUITestFixture {
         @MainActor private static var temporalMotion = TemporalMotionFixture()
         @MainActor private static var alertRecovery = NativeAlertRetryFixture()
+        @MainActor static var arrivalsRetried = false
         @MainActor private static var stationMotionRequests = 0
 
         @MainActor static func data(for path: String, now: Date, alertRetryID: UUID? = nil) throws -> Data {
@@ -372,6 +405,7 @@ final class TransitStore {
             let includeOperational = ProcessInfo.processInfo.arguments.contains("--ui-test-operational-direction")
             let includeMuseum = ProcessInfo.processInfo.arguments.contains("--ui-test-noguchi")
             let includeDuplicateStationNames = ProcessInfo.processInfo.arguments.contains("--ui-test-duplicate-station-names")
+            let timesSquare = ProcessInfo.processInfo.arguments.contains("--ui-test-times-square-complex")
             let payload: [String: Any]
             switch path {
             case "gtfsData.json":
@@ -392,6 +426,22 @@ final class TransitStore {
                         ("419", "Wall St", 40.707557, -74.011862),
                     ]),
                 ]
+                if timesSquare {
+                    lines["GS"] = line(id: "GS", color: "#7C858C", stops: [
+                        ("901", "Grand Central-42 St", 40.752769, -73.979189),
+                        ("902", "Times Sq-42 St", 40.755983, -73.986229),
+                    ])
+                    lines["7"] = line(id: "7", color: "#9A38A1", stops: [
+                        ("724", "5 Av", 40.753821, -73.981963),
+                        ("725", "Times Sq-42 St", 40.755477, -73.987691),
+                    ])
+                    for route in ["N", "Q", "R", "W"] {
+                        lines[route] = line(id: route, color: "#F6BC26", stops: [
+                            ("R16", "Times Sq-42 St", 40.754672, -73.986754),
+                            ("R17", "34 St-Herald Sq", 40.749567, -73.98795),
+                        ])
+                    }
+                }
                 if includeDuplicateStationNames {
                     lines["1"] = line(id: "1", color: "#D82233", stops: [
                         ("126", "50 St", 40.761728, -73.983849),
@@ -538,8 +588,36 @@ final class TransitStore {
                         ],
                     ], options: [.sortedKeys])
                 }
+                var arrivals = [
+                    arrival(id: "ui-fixture-1-n", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 150),
+                    arrival(id: "ui-fixture-1-s", route: "1", stop: "127", direction: "S", destination: "128", eta: timestamp + 300),
+                    arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
+                    arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
+                    arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
+                ]
+                if timesSquare {
+                    arrivals.append(arrival(id: "fixture-n-s", route: "N", stop: "R16", direction: "S", destination: "R17", eta: timestamp + 420))
+                }
+                if includeDuplicateStationNames {
+                    arrivals += duplicateNameStationArrivals(at: timestamp)
+                }
+                if includeExpress {
+                    arrivals.append(arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120))
+                    arrivals.append(arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240))
+                }
+                if includeOperational {
+                    arrivals.append(arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90))
+                    arrivals.append(arrival(id: "fixture-e-jamaica", route: "E", stop: "F11", direction: "N", destination: "G05", eta: timestamp + 450))
+                    arrivals.append(arrival(id: "fixture-e-jamaica", route: "E", stop: "G05", direction: "N", destination: "G05", eta: timestamp + 900))
+                }
+                if includeMuseum {
+                    arrivals += museumArrivals(at: timestamp)
+                }
+                arrivals += groupedArrivals(at: timestamp)
+                // Keep future ETAs so only the report age suppresses the predictions.
+                let staleReport = !arrivalsRetried && ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals")
                 payload = [
-                    "generatedAt": timestamp * 1000,
+                    "generatedAt": (staleReport ? timestamp - 120 : timestamp) * 1000,
                     "trains": [
                         train(id: "ui-fixture-1-n", route: "1", direction: "N", previous: "128", next: "127", timestamp: timestamp),
                         train(id: "ui-fixture-4-map", route: "4", direction: "N", previous: "631", next: "629", timestamp: timestamp),
@@ -547,20 +625,7 @@ final class TransitStore {
                         train(id: "ui-fixture-6x-n", route: "6X", direction: "N", previous: "613", next: "608", timestamp: timestamp)
                             .merging(["progress": 0.85]) { _, updated in updated },
                     ] : []),
-                    "arrivals": [
-                        arrival(id: "ui-fixture-1-n", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 150),
-                        arrival(id: "ui-fixture-1-s", route: "1", stop: "127", direction: "S", destination: "128", eta: timestamp + 300),
-                        arrival(id: "ui-fixture-1-n-later", route: "1", stop: "127", direction: "N", destination: "126", eta: timestamp + 630),
-                        arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
-                        arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
-                    ] + (includeDuplicateStationNames ? duplicateNameStationArrivals(at: timestamp) : []) + (includeExpress ? [
-                        arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120),
-                        arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240),
-                    ] : []) + (includeOperational ? [
-                        arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90),
-                        arrival(id: "fixture-e-jamaica", route: "E", stop: "F11", direction: "N", destination: "G05", eta: timestamp + 450),
-                        arrival(id: "fixture-e-jamaica", route: "E", stop: "G05", direction: "N", destination: "G05", eta: timestamp + 900),
-                    ] : []) + (includeMuseum ? museumArrivals(at: timestamp) : []) + groupedArrivals(at: timestamp),
+                    "arrivals": arrivals,
                 ]
             default:
                 throw URLError(.unsupportedURL)

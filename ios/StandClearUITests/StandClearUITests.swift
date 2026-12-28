@@ -181,10 +181,12 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews["stationList"].buttons["station-127"].waitForExistence(timeout: 30))
         XCTAssertFalse(message.exists)
         app.buttons["Done"].tap()
-        let glance = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        let glance = app.buttons["glance-127:D82233"]
         XCTAssertTrue(glance.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["userLocationDot"].exists)
         XCTAssertFalse(help.exists)
+        assertTimesSquarePredictions(glance.label)
+        XCTAssertGreaterThanOrEqual(glance.frame.height, 44)
         captureLocationGlance(in: app, context: "Fresh fix restores accessibilityXXXL arrivals glance")
         enterBackground(in: app, probe: lifecycle)
     }
@@ -210,6 +212,16 @@ final class StandClearUITests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(recovery.frame.width, 44, file: file, line: line)
         XCTAssertGreaterThanOrEqual(recovery.frame.height, 44, file: file, line: line)
+    }
+
+    @MainActor
+    private func assertTimesSquarePredictions(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        // The fixture predicts +150s and +630s northbound, +300s southbound.
+        // Both northbound times roll over together at 30s. The feed expires at 60s.
+        let pair = #"Northbound, route 1, predicted in (?:3 minutes, then in 11 minutes|2 minutes, then in 10 minutes)"#
+        XCTAssertNotNil(label.range(of: pair, options: .regularExpression), label, file: file, line: line)
+        XCTAssertTrue(label.contains("Southbound, route 1, predicted in 5 minutes"), label, file: file, line: line)
+        XCTAssertEqual(label.components(separatedBy: "then in").count, 2, label, file: file, line: line)
     }
 
     @MainActor
@@ -436,15 +448,9 @@ final class StandClearUITests: XCTestCase {
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
-        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
-            let deny = alert.buttons["Don’t Allow"]
-            guard deny.exists else { return false }
-            deny.tap()
-            return true
-        }
         app.launch()
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 15))
-        activatePermissionPrompt(in: app)
+        denyFreshMapLocation(in: app)
         if expanded {
             XCUIDevice.shared.orientation = .landscapeLeft
             if largeText {
@@ -775,7 +781,7 @@ final class StandClearUITests: XCTestCase {
             selectSearchResult("R05", query: "Broadway", in: app)
             app.buttons["directionsHere"].tap()
         } else {
-            app.buttons["moreButton"].tap(); app.buttons["directionsButton"].tap()
+            app.buttons["moreButton"].tap(); moreAction(.directions, in: app)?.tap()
         }
         let endpoints = fromBrowser ? [("originPicker", "Wall", "419")] : [("originPicker", "Wall", "419"), ("destinationPicker", "Broadway", "R05")]
         for (picker, query, id) in endpoints {
@@ -868,7 +874,7 @@ final class StandClearUITests: XCTestCase {
         app.buttons["clearMapRoute"].tap()
         XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
         XCTAssertFalse((map.value as? String ?? "").contains(interchange))
-        app.buttons["moreButton"].tap(); app.buttons["directionsButton"].tap()
+        app.buttons["moreButton"].tap(); moreAction(.directions, in: app)?.tap()
         XCTAssertTrue(app.buttons["originPicker"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["originPicker"].label.contains("Wall St"))
         XCTAssertTrue(app.buttons["destinationPicker"].label.contains("Broadway"))
@@ -889,7 +895,7 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu(accessibilityText: accessibilityText, arguments: ["--ui-test-route-bullets"])
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         let list = app.collectionViews["systemAlertsList"]
         XCTAssertTrue(list.waitForExistence(timeout: 10))
         let advisory = list.buttons["serviceAlert-fixture-wall"]
@@ -978,17 +984,28 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         let start = Date()
         var samples: [String] = []
+        var observations: [String] = []
         var lastLocationUpdate = start
         let observed = NSPredicate { _, _ in MainActor.assumeIsolated {
             if renewLocation, Date().timeIntervalSince(lastLocationUpdate) >= 10 {
                 XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7076, longitude: -74.0113))
                 lastLocationUpdate = Date()
             }
-            samples.append(row.exists ? row.label : "Arrival row missing")
+            // Resolve presence and label together across feed and location refreshes (#341).
+            let requested = Date()
+            do {
+                let snapshot = try row.snapshot()
+                samples.append(snapshot.label)
+                observations.append("\(requested.timeIntervalSince(start))s to \(Date().timeIntervalSince(start))s "
+                    + "\(snapshot.identifier) \(snapshot.frame) label=\(snapshot.label.debugDescription)")
+            } catch {
+                samples.append("Arrival row missing")
+                observations.append("\(requested.timeIntervalSince(start))s to \(Date().timeIntervalSince(start))s snapshot failed: \(error)")
+            }
             return Date().timeIntervalSince(start) >= 26
         } }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: observed, object: row)], timeout: 35), .completed)
-        let record = XCTAttachment(string: samples.joined(separator: "\n"))
+        let record = XCTAttachment(string: observations.joined(separator: "\n"))
         record.name = "Wall St northbound 4 countdown samples over fixture refreshes"
         record.lifetime = .keepAlways
         add(record)
@@ -1283,6 +1300,180 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func launchStaleTimesSquareGlance() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-stale-arrivals"]
+        app.launch()
+        grantFreshMapLocation(in: app)
+        let station = app.buttons["glance-127:D82233"]
+        XCTAssertTrue(station.waitForExistence(timeout: 30))
+        return app
+    }
+
+    @MainActor
+    func testStaleGlanceOpensStationAndRecoversWithoutChangingStation() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        XCTAssertTrue(app.buttons["glanceRetryArrivals"].waitForExistence(timeout: 10))
+        app.buttons["glance-127:D82233"].tap()
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        XCTAssertEqual(list.value as? String, "127")
+        let retry = list.buttons["stationRetryArrivals"]
+        let arrival = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:127:N"].firstMatch
+        let south = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-s:127:S"].firstMatch
+        for _ in 0..<4 {
+            if retry.exists && retry.isHittable { break }
+            list.swipeUp()
+        }
+        XCTAssertFalse(arrival.exists)
+        XCTAssertFalse(south.exists)
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        before.name = "Times Square station before arrival retry"
+        before.lifetime = .keepAlways
+        add(before)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        // Retry disappears while the request is in flight. A downward swipe
+        // during that interval can dismiss the compact station sheet.
+        guard arrival.waitForExistence(timeout: 15), south.waitForExistence(timeout: 5) else {
+            return XCTFail("Retry must restore both Times Square directions")
+        }
+        for prediction in [arrival, south] {
+            XCTAssertTrue(prediction.isHittable)
+            XCTAssertTrue(list.frame.contains(prediction.frame))
+            XCTAssertTrue(prediction.label.contains("predicted in"), prediction.label)
+        }
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(list.value as? String, "127")
+        let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        after.name = "Times Square station after arrival retry"
+        after.lifetime = .keepAlways
+        add(after)
+    }
+
+    @MainActor
+    func testStaleGlanceKeepsStationAndRetryWithoutSpeakingExpiredTimes() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        let station = app.buttons["glance-127:D82233"]
+        let retry = app.buttons["glanceRetryArrivals"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertTrue(app.staticTexts["Arrival predictions are stale"].exists)
+        let label = station.label
+        XCTAssertTrue(label.contains("Times Sq-42 St"), label)
+        for direction in ["Northbound", "Southbound"] {
+            XCTAssertTrue(label.contains("\(direction), route 1, prediction unavailable"), label)
+        }
+        XCTAssertFalse(label.contains("predicted in"), label)
+        XCTAssertFalse(label.contains("then in"), label)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        captureLocationGlance(in: app, context: "Stale arrivals with station identity and Retry")
+        retry.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "then in"), evaluatedWith: station)
+        waitForExpectations(timeout: 15)
+        assertTimesSquarePredictions(station.label)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.staticTexts["Arrival predictions are stale"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        captureLocationGlance(in: app, context: "Fresh Times Square arrivals after explicit Retry")
+    }
+
+    @MainActor
+    func testMoreRefreshRestoresStaleTimesSquareGlance() {
+        defer { XCUIDevice.shared.location = nil }
+        let app = launchStaleTimesSquareGlance()
+        let station = app.buttons["glance-127:D82233"]
+        let retry = app.buttons["glanceRetryArrivals"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertFalse(station.label.contains("predicted in"))
+        app.buttons["moreButton"].tap()
+        app.buttons["arrivalStatusButton"].tap()
+        let status = app.alerts["Arrival status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let guidance = status.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@",
+            "Arrival predictions are stale", "Refresh arrivals"
+        )).firstMatch
+        XCTAssertTrue(guidance.exists)
+        XCTAssertFalse(status.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "45 minutes")).firstMatch.exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Times Square stale report in More arrival status"
+        capture.lifetime = .keepAlways
+        add(capture)
+        status.buttons["OK"].tap()
+        app.buttons["moreButton"].tap()
+        let refresh = app.buttons["Refresh arrivals"]
+        guard refresh.waitForExistence(timeout: 5), refresh.isHittable else {
+            return XCTFail("More must offer Refresh arrivals while the feed is stale")
+        }
+        refresh.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "then in"), evaluatedWith: station)
+        waitForExpectations(timeout: 15)
+        assertTimesSquarePredictions(station.label)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.staticTexts["Arrival predictions are stale"].exists)
+        XCTAssertTrue(nativeMap(in: app).exists)
+
+        // Reopen the status alert so its snapshot reflects the recovered feed.
+        let recovered = arrivalFeedUpdate(in: app)
+        XCTAssertTrue(recovered.contains("Arrival feed connected"), recovered)
+        XCTAssertTrue(recovered.contains("45 minutes"), recovered)
+        XCTAssertFalse(recovered.contains("Refresh arrivals"), recovered)
+    }
+
+    @MainActor
+    func testFourthTimesSquareGroupOpensStationAtLargestText() {
+        let app = XCUIApplication()
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 40.7553, longitude: -73.987))
+        defer { XCUIDevice.shared.location = nil }
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-times-square-complex",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        grantFreshMapLocation(in: app)
+        let shuttle = app.buttons["glance-127:7C858C"]
+        XCTAssertTrue(shuttle.waitForExistence(timeout: 30))
+        let shuttleLabel = shuttle.label
+        for direction in ["Northbound", "Southbound"] {
+            XCTAssertTrue(shuttleLabel.contains("\(direction), route 42 Street Shuttle, prediction unavailable"), shuttleLabel)
+        }
+        let broadway = app.buttons["glance-127:F6BC26"]
+        guard broadway.waitForExistence(timeout: 30) else {
+            return XCTFail("The fourth Times Square group must remain in the map glance")
+        }
+        let panel = app.scrollViews.containing(.button, identifier: "glance-127:F6BC26").firstMatch
+        XCTAssertTrue(panel.exists)
+        for _ in 0..<6 {
+            if broadway.isHittable && broadway.frame.midY <= panel.frame.maxY { break }
+            panel.swipeUp()
+        }
+        XCTAssertTrue(broadway.isHittable)
+        XCTAssertGreaterThanOrEqual(broadway.frame.height, 44)
+        let broadwayLabel = broadway.label
+        XCTAssertTrue(broadwayLabel.contains("Northbound, routes N, Q, R, W, prediction unavailable"), broadwayLabel)
+        XCTAssertTrue(broadwayLabel.contains("Southbound, route N, predicted in 7 minutes"), broadwayLabel)
+        XCTAssertTrue(nativeMap(in: app).exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Times Square fourth group at accessibility XXXL"
+        capture.lifetime = .keepAlways
+        add(capture)
+        broadway.tap()
+        XCTAssertTrue(app.navigationBars["Times Sq-42 St"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["directionsHere"].exists)
+    }
+
+    @MainActor
     func testNearbyGlanceKeepsMapVisibleForGrantedLocation() {
         let app = XCUIApplication()
         app.terminate()
@@ -1306,7 +1497,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
         grantFreshMapLocation(in: app)
-        let compactArrival = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "glance-")).firstMatch
+        let compactArrival = app.buttons["glance-127:D82233"]
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists, "Granting access must keep the expanded map open")
         XCUIDevice.shared.orientation = .portrait
@@ -1328,6 +1519,7 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(compactArrival.waitForExistence(timeout: 30), "An existing grant must load arrivals without interaction")
         let restoredLabel = compactArrival.label
+        assertTimesSquarePredictions(restoredLabel)
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(restoredLabel.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertTrue(compactArrival.isHittable)
@@ -1341,6 +1533,11 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertTrue(restoredArrival.waitForExistence(timeout: 10))
         XCTAssertTrue(restoredArrival.isHittable)
+        assertTimesSquarePredictions(restoredArrival.label)
+        let wideGlance = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        wideGlance.name = "Expanded map with following train after relaunch"
+        wideGlance.lifetime = .keepAlways
+        add(wideGlance)
         XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Northbound"))
         XCTAssertTrue(restoredArrival.label.localizedCaseInsensitiveContains("Southbound"))
         XCTAssertFalse(app.navigationBars["Nearby arrivals"].exists)
@@ -1502,7 +1699,7 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu(arguments: ["--ui-test-alert-recovery"])
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         let list = app.collectionViews["systemAlertsList"]
         let wall = list.buttons["serviceAlert-fixture-wall"]
         let express = list.buttons["serviceAlert-fixture-express"]
@@ -1578,7 +1775,7 @@ final class StandClearUITests: XCTestCase {
         waitForLayout(in: app, expanded: true)
         XCTAssertTrue(list.waitForExistence(timeout: 5), "The alert list should follow the active pane")
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         XCTAssertTrue(wall.exists, "Reopening the selected pane must preserve its report")
         revealPlaceElement(express, in: list)
         express.tap()
@@ -1597,7 +1794,7 @@ final class StandClearUITests: XCTestCase {
         let empty = list.descendants(matching: .any)["systemAlertsEmpty"].firstMatch
         let retry = list.buttons["systemAlertsRetry"]
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertFalse(empty.exists, "An old empty report cannot establish that there are no advisories")
 
@@ -1607,7 +1804,7 @@ final class StandClearUITests: XCTestCase {
         let more = app.buttons["moreButton"]
         XCTAssertTrue(more.waitForExistence(timeout: 15))
         more.tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         XCTAssertTrue(empty.waitForExistence(timeout: 10))
         XCTAssertFalse(retry.exists)
         XCTAssertTrue(app.buttons["systemAlertsRefresh"].exists)
@@ -1653,7 +1850,7 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu(arguments: ["--ui-test-alert-recovery"])
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         let list = app.collectionViews["systemAlertsList"]
         let wall = list.buttons["serviceAlert-fixture-wall"]
         // A native disclosure may combine its caption into the button's accessible label.
@@ -1710,7 +1907,7 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu(accessibilityText: true, arguments: ["--ui-test-alert-window-absolute"])
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["serviceAlertsButton"].tap()
+        moreAction(.alerts, in: app)?.tap()
         let list = app.collectionViews["systemAlertsList"]
         // A native disclosure may combine its caption into the button's accessible label.
         let window = list.descendants(matching: .any).matching(NSPredicate(
@@ -2614,7 +2811,8 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu(accessibilityText: accessibilityText)
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["linesButton"].tap()
+        guard let lines = moreAction(.lines, in: app) else { return }
+        lines.tap()
 
         let list = app.collectionViews["lineList"]
         let line = app.buttons["line-4"]
@@ -3310,9 +3508,7 @@ final class StandClearUITests: XCTestCase {
         activatePermissionPrompt(in: app)
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        let directions = app.buttons["directionsButton"]
-        XCTAssertTrue(directions.waitForExistence(timeout: 5))
-        directions.tap()
+        moreAction(.directions, in: app)?.tap()
         if expanded {
             XCUIDevice.shared.orientation = .landscapeLeft
             waitForLayout(in: app, expanded: true, readyControl: "originPicker")
@@ -3803,7 +3999,7 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func revealPlaceElement(_ element: XCUIElement, in list: XCUIElement, downward: Bool = true,
                                     returningToOrigin: Bool = false, navigationBar: XCUIElement? = nil,
-                                    avoidSheetToolbar: Bool = false,
+                                    avoidSheetToolbar: Bool = false, transferRetry: Bool = false,
                                     file: StaticString = #filePath, line: UInt = #line)
     {
         let app = XCUIApplication()
@@ -3843,7 +4039,29 @@ final class StandClearUITests: XCTestCase {
                     bottom = min(bottom, keyboardFrame.minY)
                 }
             }
-            if element.exists {
+            if transferRetry {
+                // Allow one stationary re-read before scrolling an unframed row.
+                var sample = try? element.snapshot()
+                if sample?.frame.isEmpty != false || sample?.frame.midX.isFinite != true {
+                    sample = try? element.snapshot()
+                }
+                if let sample, sample.elementType == .button, sample.isEnabled,
+                   sample.label == "Retry arrivals", !sample.frame.isEmpty, !sample.frame.isInfinite,
+                   sample.frame.midX.isFinite, sample.frame.midY.isFinite {
+                    let frame = sample.frame
+                    if bounds.contains(frame), frame.minY >= top, frame.maxY <= bottom,
+                       app.windows.firstMatch.frame.contains(frame) {
+                        guard frame.width >= 44, frame.height >= 44 else {
+                            return XCTFail("Undersized transfer Retry \(frame)", file: file, line: line)
+                        }
+                        guard let current = try? element.snapshot(), current.frame == frame,
+                              current.identifier == sample.identifier, current.isEnabled else { continue }
+                        if element.isHittable { return }
+                        continue
+                    }
+                    towardBottom = frame.maxY > bottom
+                }
+            } else if element.exists {
                 let frame = element.frame
                 if !frame.isNull, !frame.isInfinite, frame.width > 0, frame.height > 0 {
                     if frame.midY > top, frame.midY < bottom, bounds.contains(CGPoint(x: frame.midX, y: frame.midY)),
@@ -3905,7 +4123,7 @@ final class StandClearUITests: XCTestCase {
             XCTAssertFalse(app.descendants(matching: .any)["mapProviderPicker"].exists)
             XCTAssertFalse(app.buttons["Mapbox"].exists)
             XCTAssertTrue(app.buttons["linesButton"].exists)
-            XCTAssertTrue(app.buttons["directionsButton"].exists)
+            XCTAssertNotNil(moreAction(.directions, in: app))
             app.buttons["arrivalStatusButton"].tap()
             XCTAssertTrue(app.alerts["Arrival status"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Status when opened:")).firstMatch.exists)
@@ -4407,10 +4625,7 @@ final class StandClearUITests: XCTestCase {
                 return XCTFail("Compact toolbar did not return after clearing the route")
             }
             app.buttons["moreButton"].tap()
-            let directions = app.buttons["directionsButton"]
-            XCTAssertTrue(directions.waitForExistence(timeout: 5))
-            XCTAssertTrue(directions.isHittable)
-            directions.tap()
+            moreAction(.directions, in: app)?.tap()
         }
         XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
         // Returning from details preserves scroll position. Start below the
@@ -4433,7 +4648,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         waitForLayout(in: app, expanded: true)
         app.buttons["moreButton"].tap()
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         for (picker, query, id) in [("originPicker", "Wall", "419"), ("destinationPicker", "Broadway", "R05")] {
             let button = app.buttons[picker]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
@@ -4500,7 +4715,7 @@ final class StandClearUITests: XCTestCase {
         assertStationEndpointsCleared(labels, in: app)
         guard staysCleared("Narrowing must not restore the cleared itinerary") else { return }
         app.buttons["moreButton"].tap()
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         XCTAssertTrue(app.buttons["originPicker"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["originPicker"].label.contains("Wall St"))
         XCTAssertTrue(app.buttons["destinationPicker"].label.contains("Broadway"))
@@ -4518,12 +4733,13 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
-    func testStationTripShowsTransferPredictionAndClearsMap() {
+    private func openBroadwayTransfer(stale: Bool) -> (XCUIApplication, XCUIElement, XCUIElement, String) {
         let app = XCUIApplication()
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.resetAuthorizationStatus(for: .location)
         app.launchArguments = ["--ui-test-fixture", "--ui-test-noguchi"]
+        if stale { app.launchArguments.append("--ui-test-stale-arrivals") }
         addUIInterruptionMonitor(withDescription: "Location permission") { alert in
             let deny = alert.buttons["Don’t Allow"]
             guard deny.exists else { return false }
@@ -4533,7 +4749,7 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         activatePermissionPrompt(in: app)
         app.buttons["moreButton"].tap()
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         for (picker, query, stationID) in [("originPicker", "Wall", "419"), ("destinationPicker", "Broadway", "R05")] {
             let button = app.buttons[picker]
             expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: button)
@@ -4559,6 +4775,78 @@ final class StandClearUITests: XCTestCase {
         revealPlaceElement(transfer, in: list)
         XCTAssertTrue(transfer.label.contains(interchange))
         let prediction = app.descendants(matching: .any)["legPrediction-N:N:R11>R05"].firstMatch
+        return (app, list, prediction, interchange)
+    }
+
+    @MainActor
+    func testRetryArrivalsRestoresSelectedBroadwayTransfer() {
+        let (app, list, prediction, _) = openBroadwayTransfer(stale: true)
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        // Both legs can offer Retry. Exercise the transfer leg specifically.
+        // Resolve the unique leg ID directly. Traversing the prediction subtree
+        // can outlive the AX element between resolution and the hit-point query.
+        let retryID = "legRetryArrivals-N:N:R11>R05"
+        let retry = app.buttons.matching(identifier: retryID).element
+        revealPlaceElement(retry, in: list, avoidSheetToolbar: true, transferRetry: true)
+        XCTAssertTrue(prediction.staticTexts["Current predictions unavailable."].exists)
+        XCTAssertFalse(prediction.staticTexts["N · 17 min"].exists)
+
+        let bounds = list.frame
+        let navigation = app.navigationBars["Trip details"]
+        let top = navigation.exists ? max(bounds.minY, navigation.frame.maxY) : bounds.minY
+        guard let controls = placeToolbarFrames(in: app, intersecting: bounds, below: top) else {
+            return XCTFail("Transfer toolbar coverage unavailable")
+        }
+        var bottom = bounds.maxY
+        for frame in controls where frame.intersects(bounds) && frame.minY > top && frame.height < bounds.height {
+            bottom = min(bottom, frame.minY)
+        }
+        for toolbar in app.toolbars.allElementsBoundByIndex {
+            let frame = toolbar.frame
+            if frame.intersects(bounds), frame.minY > top, frame.width > bounds.width / 2 {
+                bottom = min(bottom, frame.minY)
+            }
+        }
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let frame = keyboard.frame
+            if frame.intersects(bounds) { bottom = min(bottom, frame.minY) }
+        }
+        let window = app.windows.firstMatch.frame
+        guard retry.exists else { return XCTFail("Transfer Retry disappeared after reveal") }
+        capture("Broadway transfer awaiting arrival retry")
+        guard let sample = try? retry.snapshot() else { return XCTFail("Transfer Retry snapshot unavailable") }
+        XCTAssertEqual(sample.identifier, retryID)
+        XCTAssertTrue(sample.isEnabled)
+        XCTAssertEqual(sample.label, "Retry arrivals")
+        let frame = sample.frame
+        guard !frame.isEmpty, !frame.isInfinite, frame.minX.isFinite, frame.maxX.isFinite,
+              frame.minY.isFinite, frame.maxY.isFinite else {
+            return XCTFail("Invalid transfer Retry frame \(frame)")
+        }
+        XCTAssertGreaterThanOrEqual(frame.width, 44)
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertTrue(window.contains(frame) && bounds.contains(frame) && frame.minY >= top && frame.maxY <= bottom,
+                      "Transfer Retry \(frame) outside window \(window), list \(bounds), visible y \(top)...\(bottom)")
+        guard retry.isHittable else { return XCTFail("Transfer Retry is not hittable") }
+        retry.tap()
+        let nextN = prediction.staticTexts["N · 17 min"]
+        XCTAssertTrue(nextN.waitForExistence(timeout: 15))
+        revealPlaceElement(nextN, in: list)
+        XCTAssertTrue(prediction.staticTexts["Train destination: 30 Av"].exists)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(prediction.staticTexts["Current predictions unavailable."].exists)
+        capture("Broadway transfer after arrival retry")
+    }
+
+    @MainActor
+    func testStationTripShowsTransferPredictionAndClearsMap() {
+        let (app, list, prediction, interchange) = openBroadwayTransfer(stale: false)
         let nextN = prediction.staticTexts["N · 17 min"]
         revealPlaceElement(nextN, in: list)
         XCTAssertTrue(prediction.staticTexts["Train destination: 30 Av"].exists)
@@ -4620,12 +4908,12 @@ final class StandClearUITests: XCTestCase {
             }
             XCTAssertTrue(more.isHittable)
             more.tap()
-            XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
+            let directions = moreAction(.directions, in: app)
             let menuCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             menuCapture.name = "Expanded open More menu, visit \(cycle + 1)"
             menuCapture.lifetime = .keepAlways
             add(menuCapture)
-            app.buttons["directionsButton"].tap()
+            directions?.tap()
             XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
             more.tap()
             XCTAssertTrue(app.buttons["linesButton"].waitForExistence(timeout: 5))
@@ -4718,12 +5006,18 @@ final class StandClearUITests: XCTestCase {
             XCTAssertTrue(more.waitForExistence(timeout: 5))
             XCTAssertTrue(more.isEnabled)
             more.tap()
-            XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5))
+            let button: XCUIElement?
+            if action == "directionsButton" {
+                button = moreAction(.directions, in: app)
+            } else {
+                button = app.buttons[action]
+                XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5))
+            }
             let menuCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             menuCapture.name = "Largest text open More menu before \(title)"
             menuCapture.lifetime = .keepAlways
             add(menuCapture)
-            app.buttons[action].tap()
+            button?.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Done"].exists, "Accessibility text should retain the native compact sheet")
             app.buttons["Done"].tap()
@@ -4762,6 +5056,47 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 5))
     }
 
+    private enum MoreAction: String {
+        case directions = "directionsButton"
+        case alerts = "serviceAlertsButton"
+        case lines = "linesButton"
+
+        var label: String {
+            switch self {
+            case .directions: String(localized: "Directions")
+            case .alerts: String(localized: "Service alerts")
+            case .lines: String(localized: "Lines")
+            }
+        }
+    }
+
+    // Call only after opening More. Some native menu presentations omit SwiftUI identifiers.
+    @MainActor
+    private func moreAction(_ action: MoreAction, in app: XCUIApplication,
+                            file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
+        let identified = app.buttons.matching(NSPredicate(format: "identifier == %@", action.rawValue))
+        let labeled = app.buttons.matching(NSPredicate(format: "label == %@", action.label))
+        var result: XCUIElement?
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            let byID = identified.count > 0
+            let matches = byID ? identified : labeled
+            guard matches.count == 1 else { return false }
+            let button = matches.element
+            guard let sample = try? button.snapshot(), sample.isEnabled,
+                  (byID ? sample.identifier == action.rawValue : sample.label == action.label),
+                  !sample.frame.isEmpty, !sample.frame.isInfinite,
+                  sample.frame.intersects(app.frame), button.isHittable else { return false }
+            result = button
+            return true
+        } }
+        let wait = XCTNSPredicateExpectation(predicate: ready, object: app)
+        guard XCTWaiter.wait(for: [wait], timeout: 5) == .completed, let result else {
+            XCTFail("Expected one visible, enabled, hittable More action: \(action.rawValue)", file: file, line: line)
+            return nil
+        }
+        return result
+    }
+
     @MainActor
     private func launchForMoreMenu(accessibilityText: Bool = false, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
@@ -4793,7 +5128,7 @@ final class StandClearUITests: XCTestCase {
         app.launch()
         activatePermissionPrompt(in: app)
         app.buttons["moreButton"].tap()
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         for (picker, query, stationID) in [("originPicker", "Lexington", "F11"), ("destinationPicker", "Jamaica Center", "G05")] {
             XCTAssertTrue(app.buttons[picker].waitForExistence(timeout: 10))
             app.buttons[picker].tap()
@@ -4842,8 +5177,7 @@ final class StandClearUITests: XCTestCase {
         // which can contain the large-text Open Settings link.
         activatePermissionPrompt(in: app)
         app.buttons["moreButton"].tap()
-        XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
         let origin = app.buttons["originPicker"]
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: origin)
@@ -4885,8 +5219,7 @@ final class StandClearUITests: XCTestCase {
         app.buttons["clearMapRoute"].tap()
         assertStationEndpointsCleared(endpoints, in: app)
         app.buttons["moreButton"].tap()
-        XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
-        app.buttons["directionsButton"].tap()
+        moreAction(.directions, in: app)?.tap()
         XCTAssertTrue(app.buttons["swapStations"].waitForExistence(timeout: 5))
         app.buttons["swapStations"].tap()
         let southbound = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tripPlan-4:S:629>419")).firstMatch
@@ -5216,10 +5549,34 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    private func tapFreshConsent(_ consent: XCUIElement, in app: XCUIApplication) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
+            guard consent.exists, let sample = try? consent.snapshot(),
+                  sample.identifier == "glanceUseLocation", sample.isEnabled,
+                  !sample.frame.isEmpty, !sample.frame.isInfinite,
+                  app.frame.contains(CGPoint(x: sample.frame.midX, y: sample.frame.midY)),
+                  consent.isHittable else { return false }
+            return ProcessInfo.processInfo.systemUptime <= deadline
+        } }
+        let wait = XCTNSPredicateExpectation(predicate: ready, object: consent)
+        guard XCTWaiter.wait(for: [wait], timeout: 20) == .completed else {
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let evidence = XCTAttachment(string: "App: \(app.debugDescription)\nSpringBoard alerts: \(system.alerts.debugDescription)")
+            evidence.name = "Consent readiness and possible obstructions"
+            add(evidence)
+            add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+            XCTFail("Use my location did not become visible, enabled and hittable within 20 seconds")
+            return false
+        }
+        consent.tap()
+        return true
+    }
+
+    @MainActor
     private func grantFreshMapLocation(in app: XCUIApplication) {
         let consent = app.buttons["glanceUseLocation"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 20))
-        consent.tap()
+        guard tapFreshConsent(consent, in: app) else { return }
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"]
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         allow.tap()
@@ -5229,7 +5586,6 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func denyFreshMapLocation(in app: XCUIApplication) {
         let consent = app.buttons["glanceUseLocation"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 20))
         // A failed SpringBoard query can leave the prompt over the next
         // test's fresh launch. Only clean up this app's location prompt.
         addTeardownBlock {
@@ -5242,7 +5598,7 @@ final class StandClearUITests: XCTestCase {
                 }
             }
         }
-        consent.tap()
+        guard tapFreshConsent(consent, in: app) else { return }
         let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Don’t Allow"]
         guard deny.waitForExistence(timeout: 10) else {
             return XCTFail("Expected the system location prompt after tapping Use my location")
