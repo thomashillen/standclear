@@ -22,6 +22,7 @@ final class TransitStore {
     var error: String?
     var feedError = false
     private var refreshTask: Task<Snapshot, Error>?
+    private var retryingArrivals = false
     private var refreshID = UUID()
     private var linesTask: Task<StaticData, Error>?
     private var linesRequestID = UUID()
@@ -121,6 +122,7 @@ final class TransitStore {
         active = false
         motionSnapshotRevision = nil
         generation += 1
+        retryingArrivals = false
         refreshTask?.cancel()
         refreshTask = nil
         linesTask?.cancel()
@@ -129,7 +131,13 @@ final class TransitStore {
     }
 
     func retryArrivals() async {
-        guard active else { return }
+        guard active, !retryingArrivals, !Task.isCancelled else { return }
+        let current = generation
+        let joinedPoll = refreshTask != nil
+        retryingArrivals = true
+        defer {
+            if current == generation { retryingArrivals = false }
+        }
         #if DEBUG && targetEnvironment(simulator)
             // Background polls must never advance the stale-report fixture.
             if ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals") {
@@ -137,6 +145,12 @@ final class TransitStore {
             }
         #endif
         await refresh()
+        // A poll started before the tap may still carry the stale report.
+        // Share a successful recovery, otherwise make one serial request.
+        if joinedPoll, active, current == generation, !Task.isCancelled,
+           feedError || snapshot?.isFresh(at: motionDate) != true {
+            await refresh()
+        }
     }
 
     func refresh() async {
@@ -150,7 +164,7 @@ final class TransitStore {
         let requestID = refreshID
         do {
             let data = try await task.value
-            guard active, current == generation else { return }
+            guard active, current == generation, requestID == refreshID else { return }
             let now = motionDate
             guard data.hasValidTimestamp(at: now) else { throw URLError(.badServerResponse) }
             // A clock change or an invalid cached timestamp must not block recovery.
@@ -160,7 +174,7 @@ final class TransitStore {
                 feedError = false
             }
         } catch {
-            if active, current == generation, !Task.isCancelled {
+            if active, current == generation, requestID == refreshID, !Task.isCancelled {
                 feedError = true
                 motionSnapshotRevision = nil
             }
@@ -192,7 +206,12 @@ final class TransitStore {
     var isRefreshingArrivals: Bool { refreshTask != nil }
 
     func canRetryArrivals(at now: Date) -> Bool {
-        active && refreshTask == nil && (feedError || snapshot?.isFresh(at: now) == false)
+        refreshTask == nil && canRequestArrivalRetry(at: now)
+    }
+
+    // A rider can request recovery even while a background poll is running.
+    func canRequestArrivalRetry(at now: Date) -> Bool {
+        active && !retryingArrivals && (feedError || snapshot?.isFresh(at: now) == false)
     }
 
     func feedLabel(at now: Date) -> String {

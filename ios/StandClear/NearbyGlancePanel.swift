@@ -61,7 +61,7 @@ struct NearbyGlancePanel: View {
             } else {
                 if store.feedError || store.snapshot?.isFresh(at: now) != true {
                     Text(store.feedLabel(at: now)).font(.caption)
-                    if store.canRetryArrivals(at: now) {
+                    if store.canRequestArrivalRetry(at: now) {
                         Button { Task { await store.retryArrivals() } } label: {
                             Text("Retry arrivals").glanceActionLabel()
                         }
