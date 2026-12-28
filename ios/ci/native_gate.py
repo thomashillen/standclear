@@ -134,6 +134,7 @@ def focused_plan(inventory, paths, branch=""):
                         "testBusyStationArrivalGroupsExpandIndependently",
                         "testStationDensityAtLargestAccessibilityText",
                         "testStationDensityInExpandedControlRegion",
+                        "testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow",
                         "testStationAdvisorySurvivesFailedRetryAndRecovers"})
     if broad:
         methods.update(ALERTS, ARRIVALS, DIRECTIONS,

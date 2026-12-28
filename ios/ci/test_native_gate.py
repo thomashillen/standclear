@@ -121,6 +121,7 @@ class FocusedTests(unittest.TestCase):
             "testBusyStationArrivalGroupsExpandIndependently",
             "testStationDensityAtLargestAccessibilityText",
             "testStationDensityInExpandedControlRegion",
+            "testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow",
             "testStationAdvisorySurvivesFailedRetryAndRecovers")]
         inventory = self.inventory + [self.prefix + name for name in extra] + cases
         paths = ["ios/StandClear/StationBrowser.swift"]

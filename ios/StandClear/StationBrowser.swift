@@ -396,13 +396,12 @@ struct StationArrivals: View {
             let groups = fresh ? StationArrivalGroup.groups(Transit.arrivals(for: station, snapshot: store.snapshot, now: now)) : []
             let caveat = "MTA predictions may change. Missing predictions do not mean no service. Partial upstream outages may omit routes."
             List {
-                let longList = groups.contains { $0.overflowCount > 0 }
-                if longList { stationAdvisories(now) }
+                // Keep disclosure identity stable as predictions expire or recover.
+                stationAdvisories(now)
                 if !groups.isEmpty {
                     StationArrivalCover(groups: groups, store: store, now: now)
                         .id(station.id)
                 }
-                if !longList { stationAdvisories(now) }
                 if !fresh || groups.isEmpty {
                     Section {
                         if !fresh {

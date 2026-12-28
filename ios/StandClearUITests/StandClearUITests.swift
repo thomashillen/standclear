@@ -1980,6 +1980,38 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-stale-arrivals", "--ui-test-advisory-overflow"])
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields[unifiedSearchPrompt]
+        guard focusSearchField(search, in: app) else { return }
+        search.typeText("Wall\n")
+        selectSearchResult("419", query: "Wall", in: app)
+        let list = app.collectionViews["stationArrivalsList"]
+        let retry = list.buttons["stationRetryArrivals"]
+        let summary = list.buttons["stationAlertsSummary"]
+        let detail = list.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Allow extra travel time at Wall St.")
+        ).firstMatch
+        let overflow = list.buttons["stationArrivalToggle-N"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("1 severe"))
+        XCTAssertFalse(overflow.exists)
+        summary.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(retry.isHittable)
+        retry.tap()
+        XCTAssertTrue(overflow.waitForExistence(timeout: 10))
+        XCTAssertTrue(overflow.label.contains("1 more"))
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(list.value as? String, "419")
+        XCTAssertTrue(detail.exists, "Refreshing predictions must leave the advisory open")
+        summary.tap()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testStationAdvisorySurvivesFailedRetryAndRecovers() {
         let app = XCUIApplication()
         app.terminate()
@@ -2245,15 +2277,19 @@ final class StandClearUITests: XCTestCase {
                 dragList(from: 0.75, to: 0.25)
             }
         }
-        func reveal(_ element: XCUIElement, towardTop: Bool = false) {
+        func reveal(_ element: XCUIElement, firstArrival: Bool = false) {
             for _ in 0 ..< 12 {
-                if isVisible(element), !towardTop || element.frame.midY > advisoryTop {
+                if isVisible(element), !firstArrival || element.frame.midY > advisoryTop {
                     return
                 }
-                if towardTop {
-                    // This fixture's first train precedes the advisory. Its center
-                    // can sit under the pinned bar or vanish from the lazy List.
-                    dragList(from: 0.30, to: 0.65)
+                if firstArrival {
+                    // The first train follows the summary. Use short drags and
+                    // reverse if its center slips under the pinned bar.
+                    if element.exists, element.frame.midY <= advisoryTop {
+                        dragList(from: 0.30, to: 0.65)
+                    } else {
+                        dragList(from: 0.65, to: 0.30)
+                    }
                 } else {
                     scrollToward(element)
                 }
@@ -2327,7 +2363,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(advisory.waitForExistence(timeout: 5),
                       "Advisory missing after tap. Summary: \(elementState(summary)), list: \(elementState(list))")
         summary.tap()
-        reveal(arrival, towardTop: true)
+        reveal(arrival, firstArrival: true)
         XCTAssertTrue(arrival.label.contains("Northbound"), "Direction remains available to VoiceOver even when its section supplies the visual label")
         XCTAssertTrue(arrival.label.contains("59 St"))
         XCTAssertTrue(arrival.label.contains("Predicted in"))
