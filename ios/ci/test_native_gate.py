@@ -97,6 +97,26 @@ class FocusedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing focused UI"):
             gate.focused_plan([t for t in inventory if t != cases[0]], paths)
 
+    def test_ride_instructions_keep_route_and_prediction_coverage(self):
+        paths = ["ios/StandClear/DirectionsView.swift", "ios/StandClear/PlacePreview.swift"]
+        required = [self.prefix + name for name in (
+            "testLTripShowsRideToEighthAvenueWithoutCompassLabel", "testJamaicaBoundEUsesNorthboundPlatformPrediction",
+            "testMuseumTransferShowsBothServicesAndInterchangeOnMainMap",
+            "testMuseumTransferRetainsBoardingChoiceAtLargestText", "testSavedHomeAndWorkUseSeparateSearchRows",
+            "testExpandedPlaceSearchPreview",
+            "testScheduledLeffertsSearchOpensWithoutInventingPredictions", "testDoneClearsActivePlaceRouteInOneTap",
+            "testPlaceRouteCanCollapseRestoreAndClear", "testPlaceRouteCollapseAtLargestText",
+            "testStationRouteCanRestoreStepsAfterShowingMap")]
+        inventory = self.inventory + [self.prefix + name for name in (
+            "testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+            "testSettingsFromMoreStaysVisibleAcrossLayouts",
+            "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground")]
+        baseline = gate.focused_plan(inventory, paths[1:])["selected"]
+        self.assertCountEqual(gate.focused_plan(inventory + required, paths)["selected"], baseline + required)
+        for case in required:
+            with self.assertRaisesRegex(ValueError, "Missing focused UI"):
+                gate.focused_plan(inventory + [t for t in required if t != case], paths)
+
     def test_search_adds_favorite_without_replacing_broad_coverage(self):
         extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
                  "testSettingsFromMoreStaysVisibleAcrossLayouts",

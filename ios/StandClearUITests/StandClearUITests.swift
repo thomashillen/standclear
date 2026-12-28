@@ -3603,10 +3603,11 @@ final class StandClearUITests: XCTestCase {
         add(capture)
         let rideNW = list.descendants(matching: .any)["placeTripLeg-\(outbound)"].firstMatch
         revealPlaceElement(rideNW, in: list)
-        XCTAssertTrue(rideNW.label.contains("Lexington Av/59 St") && rideNW.label.contains("Broadway"))
+        XCTAssertTrue(rideNW.label.contains("Lexington Av/59 St") && rideNW.label.contains("Ride to Broadway"))
+        XCTAssertFalse(rideNW.label.contains("Northbound"))
         let transferPrediction = list.descendants(matching: .any)["placeDeparture-\(outbound)"].firstMatch
         revealPlaceElement(transferPrediction, in: list)
-        XCTAssertEqual(transferPrediction.label, "Next N departure at the transfer platform: 17 min from now.")
+        XCTAssertEqual(transferPrediction.label, "Next N departure at the transfer platform: 17 min from now. Train destination: 30 Av")
         let selectedRoute = map.value as? String
         XCTAssertTrue(selectedRoute?.contains("Noguchi") == true)
         if expanded {
@@ -5312,6 +5313,39 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testLTripShowsRideToEighthAvenueWithoutCompassLabel() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-l-ride"])
+        app.buttons["moreButton"].tap()
+        moreAction(.directions, in: app)?.tap()
+        for (picker, query, id) in [("originPicker", "3 Av", "L05"), ("destinationPicker", "8 Av", "L01")] {
+            XCTAssertTrue(app.buttons[picker].waitForExistence(timeout: 10))
+            app.buttons[picker].tap()
+            let field = app.searchFields["Search subway stations"]
+            guard focusSearchField(field, in: app) else { return }
+            field.typeText(query)
+            selectStationResult(id, query: query, in: app)
+        }
+        let plan = app.buttons["tripPlan-L:N:L05>L01"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        plan.tap()
+        XCTAssertTrue(app.navigationBars["Trip details"].waitForExistence(timeout: 5))
+        let grabber = app.buttons["Sheet Grabber"]
+        if grabber.exists, grabber.value as? String == "Half screen" { grabber.doubleTap() }
+        let list = app.collectionViews.firstMatch
+        let ride = list.descendants(matching: .any)["stationTripLeg-L:N:L05>L01"].firstMatch
+        revealPlaceElement(ride, in: list)
+        XCTAssertEqual(ride.label, "L. Ride to 8 Av · 3 stops")
+        XCTAssertFalse(list.staticTexts["Northbound"].exists)
+        let destination = list.staticTexts["Train destination: 8 Av"]
+        revealPlaceElement(destination, in: list)
+        XCTAssertTrue(destination.exists)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "L ride to 8 Av with confirmed train destination"
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
+    @MainActor
     func testJamaicaBoundEUsesNorthboundPlatformPrediction() {
         let app = XCUIApplication()
         app.terminate()
@@ -5347,7 +5381,10 @@ final class StandClearUITests: XCTestCase {
         let prediction = app.descendants(matching: .any)["legPrediction-E:N:F11>G05"].firstMatch
         let next = prediction.staticTexts["E · 8 min"]
         revealPlaceElement(next, in: app.collectionViews.firstMatch)
-        XCTAssertTrue(app.staticTexts["Northbound"].exists)
+        let ride = app.descendants(matching: .any)["stationTripLeg-E:N:F11>G05"].firstMatch
+        XCTAssertTrue(ride.label.contains("Ride to Jamaica Center-Parsons/Archer"))
+        XCTAssertFalse(ride.label.contains("Northbound"))
+        XCTAssertTrue(next.exists)
         XCTAssertTrue(prediction.staticTexts["Train destination: Jamaica Center-Parsons/Archer"].exists)
         XCTAssertFalse(prediction.staticTexts["E · 2 min"].exists)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

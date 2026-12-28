@@ -764,26 +764,9 @@ struct PlacePreview: View {
                     // Show the same name at the end and beginning of its ride legs.
                     let boarding = index == 1 && transfer?.isLexington59 == true ? "Lexington Av/59 St" : stops.first { $0.id == leg.boardStopId }?.name ?? leg.boardStopId
                     let alighting = index == 0 && transfer?.isLexington59 == true ? "Lexington Av/59 St" : stops.first { $0.id == leg.alightStopId }?.name ?? leg.alightStopId
-                    VStack(alignment: .leading, spacing: 4) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                ForEach(leg.routeIDs, id: \.self) { route in RouteBadge(routeID: route) }
-                                Text(leg.direction == "N" ? "Northbound" : "Southbound")
-                            }
-                            VStack(alignment: .leading) {
-                                RouteBadgeGroup(routes: leg.routeIDs)
-                                Text(leg.direction == "N" ? "Northbound" : "Southbound")
-                            }
-                        }
-                        .font(.headline)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(leg.routeIDs.map { TransitRouteIdentity($0).spokenName }.joined(separator: "/")) · \(leg.direction == "N" ? "Northbound" : "Southbound")")
-                        Text("\(boarding) → \(alighting)")
-                        Text("\(leg.stopCount) stops").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .listRowSeparator(.hidden, edges: .bottom)
-                    .accessibilityIdentifier("placeTripLeg-\(leg.id)")
+                    RideInstruction(leg: leg, alighting: alighting, boarding: boarding)
+                        .listRowSeparator(.hidden, edges: .bottom)
+                        .accessibilityIdentifier("placeTripLeg-\(leg.id)")
                     TimelineView(.periodic(from: .now, by: 5)) { _ in
                         // A new feed can redraw the card between scheduled ticks.
                         // Compare its timestamps to the time of this render.
@@ -794,11 +777,12 @@ struct PlacePreview: View {
                         VStack(alignment: .leading, spacing: 2) {
                             if let departure = departures.first, let countdown = departure.countdown(at: now) {
                                 let service = TransitRouteIdentity(departure.routeId).spokenName
-                                if index == 0 {
-                                    Text("Next \(service) boarding prediction: \(countdown).")
-                                } else {
-                                    Text("Next \(service) departure at the transfer platform: \(countdown) from now.")
-                                }
+                                let prediction = index == 0
+                                    ? "Next \(service) boarding prediction: \(countdown)."
+                                    : "Next \(service) departure at the transfer platform: \(countdown) from now."
+                                let destination = options.trainDestination(in: store.lines)
+                                Text(prediction + (destination.map { "\nTrain destination: \($0)" } ?? ""))
+                                    .accessibilityLabel(prediction + (destination.map { " Train destination: \($0)" } ?? ""))
                                 if index == 0, let early = TripPlanner.EarlyDeparture(departures: departures, walkSeconds: option.access.connection?.seconds, now: now) {
                                     if let later = early.nextAfterWalk, let time = later.countdown(at: now) {
                                         Text("After the estimated walk and entry: \(TransitRouteIdentity(later.routeId).spokenName) in \(time) from now.")

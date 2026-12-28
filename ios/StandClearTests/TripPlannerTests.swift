@@ -31,6 +31,42 @@ final class TripPlannerTests: XCTestCase {
         XCTAssertEqual(endpoints.alighting?.id, "L01")
     }
 
+    func testLInstructionSeparatesPlannedStopFromConfirmedTrainDestination() throws {
+        let lines = [line("L", [
+            Stop(id: "L03", name: "14 St-Union Sq", lat: 40.734789, lng: -73.99073, shapeIdx: 0),
+            Stop(id: "L02", name: "6 Av", lat: 40.737335, lng: -73.996786, shapeIdx: 1),
+            Stop(id: "L01", name: "8 Av", lat: 40.739777, lng: -74.002578, shapeIdx: 2),
+        ])]
+        let stations = Transit.stations(lines)
+        let start = try station("L03", in: stations)
+        func ride(to id: String) throws -> NativeTripLeg {
+            let end = try station(id, in: stations)
+            return try XCTUnwrap(TripPlanner.plans(lines: lines, stations: stations, from: start, to: end).first?.legs.first)
+        }
+        let leg = try ride(to: "L02")
+        XCTAssertEqual(leg.direction, "N")
+        XCTAssertEqual(leg.rideInstruction(to: "6 Av"), "Ride to 6 Av · 1 stop")
+        XCTAssertEqual(try ride(to: "L01").rideInstruction(to: "8 Av"), "Ride to 8 Av · 2 stops")
+        let train = Arrival(routeId: "L", stopId: "L03", direction: "N", eta: now.timeIntervalSince1970 + 300,
+                            tripId: "west", destStopId: "L01")
+        let downstream = arrival("west", route: "L", stop: "L02", direction: "N", seconds: 420)
+        let opposite = arrival("east", route: "L", stop: "L03", direction: "S", seconds: 60)
+        let oppositeCall = arrival("east", route: "L", stop: "L02", direction: "S", seconds: 180)
+        func options(_ calls: [Arrival], age: Double = 0) -> TripPlanner.BoardingOptions {
+            let snapshot = Snapshot(generatedAt: (now.timeIntervalSince1970 - age) * 1000, trains: [], arrivals: calls)
+            return TripPlanner.boardingOptions(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: false)
+        }
+        let confirmed = options([opposite, oppositeCall, train, downstream])
+        XCTAssertEqual(confirmed.departures.map(\.tripId), ["west"])
+        XCTAssertEqual(confirmed.trainDestination(in: lines), "8 Av")
+        XCTAssertTrue(options([train]).platformOnly)
+        XCTAssertNil(options([train]).trainDestination(in: lines))
+        XCTAssertNil(options([train, downstream], age: 61).trainDestination(in: lines))
+        XCTAssertNil(options([]).trainDestination(in: lines))
+        let unnamed = arrival("west", route: "L", stop: "L03", direction: "N", seconds: 300)
+        XCTAssertNil(options([unnamed, downstream]).trainDestination(in: lines))
+    }
+
     func testWest14StreetTransfersRespectTheTwoComplexes() throws {
         let lines = [
             line("1", [stop("131", 40.741), stop("132", 40.738)]),

@@ -274,9 +274,8 @@ private struct TripItineraryView: View {
                         Text(stopName(leg.boardStopId)).font(.headline)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        TripRouteLabels(routes: leg.routeIDs)
-                        Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
-                        Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
+                        RideInstruction(leg: leg, alighting: stopName(leg.alightStopId))
+                            .accessibilityIdentifier("stationTripLeg-\(leg.id)")
                         DeparturePredictionView(leg: leg, stop: stopName(leg.alightStopId), store: store, isTransfer: index > 0)
                             .accessibilityIdentifier("legPrediction-\(leg.id)")
                     }
@@ -328,6 +327,34 @@ struct TripTransferStep: View {
     }
 }
 
+/// Platform N/S is operational data. Give riders the stop where they leave the train.
+struct RideInstruction: View {
+    let leg: NativeTripLeg
+    let alighting: String
+    var boarding: String? = nil
+
+    var body: some View {
+        let instruction = leg.rideInstruction(to: alighting)
+        let routes = leg.routeIDs.map { TransitRouteIdentity($0).spokenName }.joined(separator: "/")
+        VStack(alignment: .leading, spacing: 4) {
+            if let boarding { Text("Board at \(boarding)").font(.subheadline) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(leg.routeIDs, id: \.self) { route in RouteBadge(routeID: route) }
+                    Text(instruction).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    RouteBadgeGroup(routes: leg.routeIDs)
+                    Text(instruction).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.headline)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([routes, boarding.map { "Board at \($0)" }, instruction].compactMap { $0 }.joined(separator: ". "))
+    }
+}
+
 private struct DeparturePredictionView: View {
     let leg: NativeTripLeg
     let stop: String
@@ -344,7 +371,7 @@ private struct DeparturePredictionView: View {
                 if let arrival = options.departures.first {
                     Text("\(TransitRouteIdentity(arrival.routeId).spokenName) · \(arrival.countdown(at: now) ?? "Prediction elapsed")")
                         .font(.headline).monospacedDigit()
-                    if let destination = arrival.destinationName(in: store.lines) {
+                    if let destination = options.trainDestination(in: store.lines) {
                         Text("Train destination: \(destination)")
                             .font(.subheadline)
                     }

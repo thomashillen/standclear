@@ -402,6 +402,7 @@ final class TransitStore {
 
         @MainActor static func data(for path: String, now: Date, alertRetryID: UUID? = nil) throws -> Data {
             let includeExpress = ProcessInfo.processInfo.arguments.contains("--ui-test-express-arrivals")
+            let includeL = ProcessInfo.processInfo.arguments.contains("--ui-test-l-ride")
             let includeOperational = ProcessInfo.processInfo.arguments.contains("--ui-test-operational-direction")
             let includeMuseum = ProcessInfo.processInfo.arguments.contains("--ui-test-noguchi")
             let includeDuplicateStationNames = ProcessInfo.processInfo.arguments.contains("--ui-test-duplicate-station-names")
@@ -457,6 +458,14 @@ final class TransitStore {
                         ("418", "Fulton St", 40.710368, -74.009509),
                         ("419", "Wall St", 40.707557, -74.011862),
                         ("420", "Bowling Green", 40.704817, -74.014065),
+                    ])
+                }
+                if includeL {
+                    lines["L"] = line(id: "L", color: "#A7A9AC", stops: [
+                        ("L05", "3 Av", 40.732849, -73.986122),
+                        ("L03", "14 St-Union Sq", 40.734789, -73.99073),
+                        ("L02", "6 Av", 40.737335, -73.996786),
+                        ("L01", "8 Av", 40.739777, -74.002578),
                     ])
                 }
                 if includeOperational {
@@ -623,6 +632,12 @@ final class TransitStore {
                 if includeExpress {
                     arrivals.append(arrival(id: "ui-fixture-6x-n", route: "6X", stop: "608", direction: "N", destination: "601", eta: timestamp + 120))
                     arrivals.append(arrival(id: "ui-fixture-6-s", route: "6", stop: "608", direction: "S", destination: "613", eta: timestamp + 240))
+                }
+                if includeL {
+                    for (index, stop) in ["L05", "L03", "L02", "L01"].enumerated() {
+                        arrivals.append(arrival(id: "fixture-l-west", route: "L", stop: stop, direction: "N",
+                                                destination: "L01", eta: timestamp + 300 + Double(index * 120)))
+                    }
                 }
                 if includeOperational {
                     arrivals.append(arrival(id: "fixture-e-opposite", route: "E", stop: "F11", direction: "S", destination: "E01", eta: timestamp + 90))

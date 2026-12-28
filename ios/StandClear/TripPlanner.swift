@@ -13,6 +13,10 @@ struct NativeTripLeg: Identifiable {
     var boardingStopIDsByRoute: [String: String] = [:]
     var alightingStopIDsByRoute: [String: String] = [:]
 
+    func rideInstruction(to stop: String) -> String {
+        "Ride to \(stop) · \(stopCount) \(stopCount == 1 ? "stop" : "stops")"
+    }
+
     var routeIDs: [String] {
         [routeId] + siblingRouteIDs
     }
@@ -183,6 +187,11 @@ enum TripPlanner {
     struct BoardingOptions {
         let departures: [Arrival]
         let platformOnly: Bool
+
+        // Only the first confirmed boarding owns the displayed countdown.
+        func trainDestination(in lines: [SubwayLine]) -> String? {
+            departures.first?.destinationName(in: lines)
+        }
 
         func guidance(for stop: String) -> String? {
             guard platformOnly else { return nil }
