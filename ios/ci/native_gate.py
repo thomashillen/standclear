@@ -143,6 +143,9 @@ def focused_plan(inventory, paths, branch=""):
         methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
     elif methods & (ARRIVALS | DIRECTIONS):
         methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    if {"ios/StandClear/MapShell.swift", "ios/StandClear/PlacePreview.swift"} <= native:
+        methods.update({"testDoneClearsActivePlaceRouteInOneTap", "testPlaceRouteCanCollapseRestoreAndClear",
+                        "testPlaceRouteCollapseAtLargestText", "testStationRouteCanRestoreStepsAfterShowingMap"})
     if "ios/StandClear/PlaceSearchView.swift" in native:
         methods.add("testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation")
     ui = {"StandClearUITests/StandClearUITests/" + name for name in methods}

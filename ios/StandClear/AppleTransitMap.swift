@@ -33,6 +33,17 @@ struct AppleTransitMap: View {
     @State private var needsEntryAnchor = true
     @State private var position = initialPosition
 
+    private var routeAccessibilityValue: String {
+        let summary = [transferMarker?.text, placeRoute?.accessibilitySummary ?? destination?.name].compactMap(\.self).joined(separator: ", ")
+        #if DEBUG && targetEnvironment(simulator)
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--ui-test-fixture"), arguments.contains("--ui-test-route-geometry") {
+                return summary + (tripGeometry.isEmpty ? "[no trip lines]" : "[trip lines]")
+            }
+        #endif
+        return summary
+    }
+
     private static var initialPosition: MapCameraPosition {
         #if DEBUG && targetEnvironment(simulator)
             let arguments = ProcessInfo.processInfo.arguments
@@ -220,7 +231,7 @@ struct AppleTransitMap: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("appleTransitMap")
                 .accessibilityLabel("Subway map, Apple Maps")
-                .accessibilityValue([transferMarker?.text, placeRoute?.accessibilitySummary ?? destination?.name].compactMap(\.self).joined(separator: ", "))
+                .accessibilityValue(routeAccessibilityValue)
                 .accessibilityHint("Use Search or Nearby for accessible station arrivals.")
             }
         }

@@ -25,8 +25,13 @@ struct MapShell: View {
     @State private var stationVisit = 0
     @State private var directionsSelection = DirectionsSelection()
     @State private var placeSession = PlacePreviewSession()
-    @State private var placeRoute: PlaceMapRoute?
-    @State private var publishedOrigin: PlacePreviewSession.Origin?
+    private struct PublishedPlace {
+        let route: PlaceMapRoute
+        let origin: PlacePreviewSession.Origin
+        let duration: String?
+    }
+
+    @State private var publishedPlace: PublishedPlace?
     @State private var framedPlaceChoice: PlaceChoice?
 
     private struct PlaceChoice: Equatable {
@@ -220,7 +225,7 @@ struct MapShell: View {
         .onChange(of: activeDestination) { _, destination in
             editingPlaceID = nil
             if destination == nil {
-                placeRoute = nil
+                publishedPlace = nil
             }
         }
         .onChange(of: typeSize, initial: true) { _, _ in
@@ -241,7 +246,7 @@ struct MapShell: View {
         #endif
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                placeRoute = nil
+                publishedPlace = nil
                 location.stop(); store.stop()
             }
             if phase == .background {
@@ -491,21 +496,35 @@ struct MapShell: View {
     }
 
     private var collapsedRouteControls: some View {
-        HStack(spacing: 8) {
+        let station = selectedTrip.flatMap { StationTripEndpoints(plan: $0, lines: store.lines).alighting?.name }
+        let destination = activeDestination?.name ?? station
+        let detail = activeDestination == nil
+            ? selectedTrip.map { $0.totalStops == 1 ? "1 stop" : "\($0.totalStops) stops" }
+            : (visiblePlaceRoute == nil ? nil : publishedPlace?.duration)
+        return HStack(spacing: 8) {
             Button {
                 sheetDetent = typeSize.isAccessibilitySize ? .large : .medium
             } label: {
-                ViewThatFits(in: .horizontal) {
-                    Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond")
-                        .fixedSize()
-                    Text("Steps").fixedSize()
-                    Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.up")
+                    let title = Text(destination ?? "Directions").font(.headline).lineLimit(1)
+                    ViewThatFits(in: .horizontal) {
+                        if let detail, !typeSize.isAccessibilitySize {
+                            HStack(spacing: 8) {
+                                title
+                                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .fixedSize()
+                        }
+                        title
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight, alignment: .leading)
                 .contentShape(.rect)
             }
             .frame(maxWidth: .infinity, minHeight: CollapsedRouteLayout.minimumControlHeight)
-            .accessibilityLabel(activeDestination.map { "Show directions to \($0.name)" } ?? "Show directions")
+            .accessibilityLabel(destination.map { "Show directions to \($0)" } ?? "Show directions")
+            .accessibilityValue(detail ?? "")
             .accessibilityHint("Restore the route steps. You can also drag the panel up.")
             .accessibilityIdentifier("restoreRoutePanel")
             clearRouteButton
@@ -548,8 +567,8 @@ struct MapShell: View {
     }
 
     private var visiblePlaceRoute: PlaceMapRoute? {
-        guard scenePhase == .active, let placeRoute, placeRoute.place == activeDestination,
-              publishedOrigin == placeSession.origin else { return nil }
+        guard scenePhase == .active, let placeRoute = publishedPlace?.route, placeRoute.place == activeDestination,
+              publishedPlace?.origin == placeSession.origin else { return nil }
         if placeSession.usesCurrentLocation {
             guard let fix = location.availableCoordinate, let start = placeRoute.start,
                   fix.latitude == start.latitude, fix.longitude == start.longitude else { return nil }
@@ -577,7 +596,7 @@ struct MapShell: View {
         focus.cancelPending()
         stationSearchFocused = false
         selectedTrip = nil
-        placeRoute = nil
+        publishedPlace = nil
         detentBeforeOriginPicker = nil
         framedPlaceChoice = nil
         placeSession = PlacePreviewSession()
@@ -596,8 +615,7 @@ struct MapShell: View {
         recentPlaces.record(destination)
         focus.cancelPending()
         selectedTrip = nil
-        placeRoute = nil
-        publishedOrigin = nil
+        publishedPlace = nil
         framedPlaceChoice = nil
         placeSession.selectedOptionID = nil
         // Keep the existing session's rider-selected starting point. Opening a
@@ -611,10 +629,9 @@ struct MapShell: View {
         tripFocusRevision += 1
     }
 
-    private func updatePlaceMap(_ route: PlaceMapRoute?, destination: PlaceResult) {
+    private func updatePlaceMap(_ route: PlaceMapRoute?, duration: String?, destination: PlaceResult) {
         guard activeDestination == destination else { return }
-        placeRoute = route
-        publishedOrigin = route == nil ? nil : placeSession.origin
+        publishedPlace = route.map { PublishedPlace(route: $0, origin: placeSession.origin, duration: duration) }
         placeGeometryRevision += 1
         // A renewed location or walking reply invalidates geometry, but is not
         // a request to undo a pan when the same itinerary remains selected.
@@ -655,6 +672,7 @@ struct MapShell: View {
                         }
                         panel = nil
                     }
+                    .accessibilityHint(routeCanCollapse ? "Clear this route and close directions." : "")
                 }
                 if routeCanCollapse {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -672,7 +690,7 @@ struct MapShell: View {
         switch mode {
         case let .place(place):
             PlacePreview(place: place, store: store, location: location, session: placeSession,
-                         onMapChange: { updatePlaceMap($0, destination: place) },
+                         onMapChange: { updatePlaceMap($0, duration: $1, destination: place) },
                          onEditingEndpointChanged: { editing in
                              guard activeDestination == place else { return }
                              editingPlaceID = editing ? place.id : nil
@@ -750,7 +768,7 @@ struct MapShell: View {
         let dismissCollapsedRoute = routePanelIsCollapsed
         routePanelCollapsed = false
         if activeDestination != nil {
-            placeRoute = nil
+            publishedPlace = nil
             if isWide {
                 expandedPanel = .nearby
             } else {

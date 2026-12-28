@@ -266,11 +266,14 @@ private struct TripItineraryView: View {
                     } else {
                         Text(stopName(leg.boardStopId)).font(.headline)
                     }
-                    TripRouteLabels(routes: leg.routeIDs)
-                    Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
-                    Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
-                    DeparturePredictionView(leg: leg, stop: stopName(leg.alightStopId), store: store, isTransfer: index > 0)
-                        .accessibilityIdentifier("legPrediction-\(leg.id)")
+                    VStack(alignment: .leading, spacing: 6) {
+                        TripRouteLabels(routes: leg.routeIDs)
+                        Label(leg.direction == "N" ? "Northbound" : "Southbound", systemImage: leg.direction == "N" ? "arrow.up" : "arrow.down")
+                        Text("Ride \(leg.stopCount) stops to \(stopName(leg.alightStopId)).")
+                        DeparturePredictionView(leg: leg, stop: stopName(leg.alightStopId), store: store, isTransfer: index > 0)
+                            .accessibilityIdentifier("legPrediction-\(leg.id)")
+                    }
+                    .accessibilityElement(children: .contain)
                 }
                 .listRowBackground(expandedPanel ? Color.clear : nil)
             }
