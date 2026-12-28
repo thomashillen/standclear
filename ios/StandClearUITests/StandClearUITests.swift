@@ -1382,10 +1382,23 @@ final class StandClearUITests: XCTestCase {
             dragRouteSheet(in: app, to: 0.12)
         }
         // Nearby has only medium and large. Hosted UIKit announces large as Expanded.
-        let largeDetent = NSPredicate(format: "value == %@ OR value == %@", "Expanded", "Full screen")
-        let full = XCTNSPredicateExpectation(predicate: largeDetent, object: grabber)
-        XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed,
-                       "Nearby detent before=\(initialDetent ?? "unknown") after=\(grabber.value as? String ?? "unknown")")
+        // Sample immediately. A predicate wait can spend the first second scheduling
+        // its initial query. Count only a completed observation inside the same budget.
+        let detentDeadline = ProcessInfo.processInfo.systemUptime + 5
+        var observedDetent: String?
+        var expandedInTime = false
+        while ProcessInfo.processInfo.systemUptime < detentDeadline {
+            observedDetent = grabber.value as? String
+            let remaining = detentDeadline - ProcessInfo.processInfo.systemUptime
+            guard remaining >= 0 else { break }
+            if observedDetent == "Expanded" || observedDetent == "Full screen" {
+                expandedInTime = true
+                break
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: min(0.1, remaining)))
+        }
+        XCTAssertTrue(expandedInTime,
+                      "Nearby detent before=\(initialDetent ?? "unknown") after=\(observedDetent ?? "unknown")")
         XCTAssertTrue(app.navigationBars["Nearby arrivals"].exists, "Expanding Nearby must not open a station")
         XCTAssertFalse(app.collectionViews["stationArrivalsList"].exists)
         // Scope live-row queries to the list; resolving labels across the map
@@ -2407,6 +2420,32 @@ final class StandClearUITests: XCTestCase {
         detail.staticTexts["Wall St"].tap()
         detail.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(shortcut.waitForNonExistence(timeout: 5))
+
+        // Empty Search must retain the starred station independently of Home and history.
+        let searchList = app.collectionViews["stationList"]
+        let savedStation = searchList.buttons["searchFavoriteStation-419"]
+        let recentStation = searchList.buttons["recentStation-419"]
+        let clearStations = app.buttons["clearRecentStations"]
+        XCTAssertTrue(recentStation.waitForExistence(timeout: 10))
+        XCTAssertTrue(clearStations.waitForExistence(timeout: 5))
+        clearStations.tap()
+        XCTAssertTrue(recentStation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(clearStations.waitForNonExistence(timeout: 5))
+        if !savedStation.exists {
+            searchList.buttons["More favorite stations"].tap()
+        }
+        XCTAssertTrue(savedStation.waitForExistence(timeout: 5))
+        XCTAssertTrue(savedStation.label.contains("Wall St"))
+        let searchCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        searchCapture.name = "Favorite Wall St in Search after clearing recent stations"
+        searchCapture.lifetime = .keepAlways
+        add(searchCapture)
+        savedStation.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 5))
+        XCTAssertEqual(arrivals.value as? String, "419", "Search must open the saved 4 station, not Wall St 230")
+        detail.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         let nearby = app.buttons["nearbyButton"]
         XCTAssertTrue(nearby.waitForExistence(timeout: 15))
@@ -2478,8 +2517,10 @@ final class StandClearUITests: XCTestCase {
         let leffertsBranch = daytime(lefferts, inwood, 30)
         revealPlaceElement(leffertsBranch, in: list)
         leffertsBranch.tap()
-        let terminal = list.staticTexts.matching(NSPredicate(format: "label == %@", lefferts)).firstMatch
+        // Other disclosure headings also contain the terminal name while collapsed.
+        let terminal = list.staticTexts["aGuideStop-BFA26GEN-A047-Saturday-00_072250_A..N54R-A65"]
         XCTAssertTrue(terminal.waitForExistence(timeout: 5))
+        XCTAssertEqual(terminal.label, lefferts)
         XCTAssertFalse(list.buttons.matching(NSPredicate(format: "label == %@", lefferts)).firstMatch.exists)
         leffertsBranch.tap()
         XCTAssertTrue(terminal.waitForNonExistence(timeout: 5))
