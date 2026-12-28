@@ -2596,6 +2596,69 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testSavedHomeAndWorkUseSeparateSearchRows() {
+        let arguments = ["--ui-test-saved-pair", "-UIUserInterfaceStyle", "Dark",
+                         "-favoriteStationIDs", "(\"419\")"]
+        let app = launchForMoreMenu(arguments: arguments)
+        app.buttons["searchButton"].tap()
+        let list = app.collectionViews["stationList"]
+        let home = list.buttons["savedPlace-Home"]
+        let work = list.buttons["savedPlace-Work"]
+        let favorite = list.buttons["searchFavoriteStation-419"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 10))
+        let pane = list.frame.intersection(app.windows.firstMatch.frame)
+        for (button, anchor, destination) in [(home, "Home", "New York Public Library Main Branch"),
+                                               (work, "Work", "Wall St")] {
+            let menu = list.buttons["Manage " + anchor]
+            XCTAssertTrue(button.label.contains(anchor))
+            XCTAssertTrue(button.label.contains(destination))
+            for target in [button, menu] {
+                XCTAssertTrue(target.isHittable)
+                XCTAssertTrue(pane.contains(target.frame))
+                XCTAssertGreaterThanOrEqual(target.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(target.frame.height, 44)
+                XCTAssertLessThan(target.frame.height, pane.height / 3)
+            }
+            XCTAssertLessThanOrEqual(button.frame.maxX, menu.frame.minX)
+        }
+        XCTAssertTrue(work.label.contains("Routes: 4"))
+        let homeHeight = home.frame.height
+        XCTAssertLessThanOrEqual(home.frame.maxY, work.frame.minY)
+        XCTAssertLessThanOrEqual(work.frame.maxY, favorite.frame.minY)
+        XCTAssertTrue(favorite.isHittable)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Search with Home, Work and favorite station"
+        capture.lifetime = .keepAlways
+        add(capture)
+
+        list.buttons["Manage Home"].tap()
+        XCTAssertTrue(app.buttons["Remove Home"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Remove Work"].exists)
+        app.buttons["Remove Home"].tap()
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(work.isHittable)
+        work.tap()
+        let arrivals = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 10))
+        XCTAssertEqual(arrivals.value as? String, "419")
+
+        app.terminate()
+        let large = launchForMoreMenu(accessibilityText: true, arguments: arguments)
+        large.buttons["searchButton"].tap()
+        let largeHome = large.buttons["savedPlace-Home"]
+        XCTAssertTrue(largeHome.waitForExistence(timeout: 10))
+        XCTAssertTrue(largeHome.label.contains("New York Public Library Main Branch"))
+        XCTAssertTrue(largeHome.isHittable)
+        XCTAssertGreaterThan(largeHome.frame.height, homeHeight)
+        let largeCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        largeCapture.name = "Saved destinations at largest accessibility text"
+        largeCapture.lifetime = .keepAlways
+        add(largeCapture)
+        largeHome.tap()
+        XCTAssertTrue(large.buttons["placeOriginPicker"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation() {
         let app = launchForMoreMenu(arguments: ["--ui-test-duplicate-station-names"])
         app.buttons["searchButton"].tap()

@@ -71,7 +71,7 @@ final class SavedPlaces {
     }
 
     static let storageKey = "savedPlaces"
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
     private(set) var destinations: [String: Destination]
     var places: [String: PlaceResult] {
         destinations.compactMapValues {
@@ -83,6 +83,18 @@ final class SavedPlaces {
     }
 
     init(defaults: UserDefaults = .standard) {
+        #if DEBUG && targetEnvironment(simulator)
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--ui-test-fixture"), arguments.contains("--ui-test-saved-pair") {
+                self.defaults = nil
+                destinations = [
+                    "Home": .place(PlaceResult(id: "fixture-library", name: "New York Public Library Main Branch",
+                                               subtitle: "Manhattan", latitude: 40.7532, longitude: -73.9822)),
+                    "Work": .station("419"),
+                ]
+                return
+            }
+        #endif
         self.defaults = defaults
         let data = defaults.data(forKey: Self.storageKey)
         let decoder = JSONDecoder()
@@ -108,7 +120,7 @@ final class SavedPlaces {
         }
         destinations[anchor.rawValue] = destination
         if let data = try? JSONEncoder().encode(destinations) {
-            defaults.set(data, forKey: Self.storageKey)
+            defaults?.set(data, forKey: Self.storageKey)
         }
     }
 }
@@ -221,17 +233,10 @@ struct PlaceSearchView<StationRow: View>: View {
         List {
             if text.isEmpty, !savedPlaces.destinations.isEmpty {
                 Section("Home and Work") {
-                    if savedPlaces.destinations.count == 1 {
-                        savedRows
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 16) { savedRows }
-                                .fixedSize(horizontal: true, vertical: false)
-                            VStack(spacing: 8) { savedRows }
-                        }
-                    }
+                    savedRows
                 }
                 .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             if !favorites.isEmpty {
                 Section("Favorite stations") {
@@ -344,11 +349,14 @@ struct PlaceSearchView<StationRow: View>: View {
                             }
                         }
                     } label: {
-                        Label {
+                        HStack(spacing: 10) {
+                            Image(systemName: anchor.symbol)
+                                .accessibilityHidden(true)
                             savedDestinationLabel(anchor: anchor, destination: destination)
-                        } icon: { Image(systemName: anchor.symbol) }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("savedPlace-\(anchor.rawValue)")
@@ -357,8 +365,13 @@ struct PlaceSearchView<StationRow: View>: View {
                         Button("Remove \(anchor.rawValue)", role: .destructive) {
                             savedPlaces.set(nil, for: anchor)
                         }
-                    } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
-                        .accessibilityLabel("Manage \(anchor.rawValue)")
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(minWidth: 45, minHeight: 45)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Manage \(anchor.rawValue)")
                 }
             }
         }

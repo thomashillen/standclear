@@ -147,7 +147,9 @@ def focused_plan(inventory, paths, branch=""):
         methods.update({"testDoneClearsActivePlaceRouteInOneTap", "testPlaceRouteCanCollapseRestoreAndClear",
                         "testPlaceRouteCollapseAtLargestText", "testStationRouteCanRestoreStepsAfterShowingMap"})
     if "ios/StandClear/PlaceSearchView.swift" in native:
-        methods.add("testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation")
+        methods.update({"testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation",
+                        "testSavedHomeAndWorkUseSeparateSearchRows",
+                        "testExpandedPlaceSearchPreview"})
     ui = {"StandClearUITests/StandClearUITests/" + name for name in methods}
     missing = ui.difference(inventory)
     require(not missing, "Missing focused UI cases: " + str(sorted(missing)))
