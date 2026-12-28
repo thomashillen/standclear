@@ -723,9 +723,21 @@ final class LiveBackendContractTests: XCTestCase {
             var request = try URLRequest(url: XCTUnwrap(URL(string: "https://standclear.vercel.app/\(path)")))
             request.timeoutInterval = 20
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            let (data, response) = try await session.data(for: request, delegate: ContractMetrics(endpoint: path))
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-            return data
+            func fetch(attempt: Int) async throws -> Data {
+                try Task.checkCancellation()
+                let metrics = ContractMetrics(endpoint: "\(path) attempt=\(attempt)")
+                let (data, response) = try await session.data(for: request, delegate: metrics)
+                try Task.checkCancellation()
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                return data
+            }
+            do {
+                return try await fetch(attempt: 1)
+            } catch let error as URLError where error.code == .timedOut && path == "gtfsData.json" {
+                try Task.checkCancellation()
+                print("ContractTimeout endpoint=gtfsData.json attempt=1 retrying once")
+                return try await fetch(attempt: 2)
+            }
         }
         let staticData = try await JSONDecoder().decode(StaticData.self, from: payload("gtfsData.json"))
         let stations = Transit.stations(Array(staticData.lines.values))
