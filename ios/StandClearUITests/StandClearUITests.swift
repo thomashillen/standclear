@@ -2245,12 +2245,18 @@ final class StandClearUITests: XCTestCase {
                 dragList(from: 0.75, to: 0.25)
             }
         }
-        func reveal(_ element: XCUIElement) {
+        func reveal(_ element: XCUIElement, towardTop: Bool = false) {
             for _ in 0 ..< 12 {
-                if isVisible(element) {
+                if isVisible(element), !towardTop || element.frame.midY > advisoryTop {
                     return
                 }
-                scrollToward(element)
+                if towardTop {
+                    // This fixture's first train precedes the advisory. Its center
+                    // can sit under the pinned bar or vanish from the lazy List.
+                    dragList(from: 0.30, to: 0.65)
+                } else {
+                    scrollToward(element)
+                }
             }
             attachStationState("Station reveal failure")
             XCTFail("Could not reveal element; \(elementState(element)), gestureFrame=\(gestureFrame)")
@@ -2321,7 +2327,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(advisory.waitForExistence(timeout: 5),
                       "Advisory missing after tap. Summary: \(elementState(summary)), list: \(elementState(list))")
         summary.tap()
-        reveal(arrival)
+        reveal(arrival, towardTop: true)
         XCTAssertTrue(arrival.label.contains("Northbound"), "Direction remains available to VoiceOver even when its section supplies the visual label")
         XCTAssertTrue(arrival.label.contains("59 St"))
         XCTAssertTrue(arrival.label.contains("Predicted in"))

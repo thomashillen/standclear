@@ -627,7 +627,7 @@ private struct StationArrivalCover: View {
                     .frame(minWidth: 88, alignment: .trailing)
                     .layoutPriority(1)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                .frame(maxWidth: .infinity, minHeight: 45, alignment: .trailing)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
