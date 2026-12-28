@@ -140,6 +140,12 @@ def focused_plan(inventory, paths, branch=""):
                         "testStationDensityInExpandedControlRegion",
                         "testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow",
                         "testStationAdvisorySurvivesFailedRetryAndRecovers"})
+    if {"ios/StandClear/DirectionsView.swift", "ios/StandClear/TripPlanner.swift",
+            "ios/StandClearTests/TripPlannerTests.swift"} <= native:
+        methods.update({"testDirectLeffertsDirectionsShowsScheduleOnly",
+                        "testScheduledLeffertsSearchOpensWithoutInventingPredictions",
+                        "testScheduledABranchesDistinguishStopsAndOpenFarRockaway",
+                        "testLTripShowsRideToEighthAvenueWithoutCompassLabel"})
     if broad:
         methods.update(ALERTS, ARRIVALS, DIRECTIONS,
                        {"testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",

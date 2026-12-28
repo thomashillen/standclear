@@ -21,6 +21,16 @@ struct DirectionsView: View {
         _presentedPlan = State(initialValue: initialPlan)
     }
 
+    private var scheduleDate: Date {
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--ui-test-fixture"), arguments.contains("--ui-test-scheduled-catalog") {
+            return Date(timeIntervalSince1970: 1_800_000_000)
+        }
+        #endif
+        return .now
+    }
+
     private var showingItinerary: Binding<Bool> {
         Binding(get: { presentedPlan != nil }, set: { shown in
             if !shown {
@@ -89,10 +99,10 @@ struct DirectionsView: View {
                                            description: Text("Choose a different destination to plan a subway trip."))
                         .listRowBackground(expandedPanel ? Color.clear : nil)
                 } else if let ride = TripPlanner.Network.scheduledRide(from: origin, to: destination,
-                                                                       stations: store.stations, at: .now) {
+                                                                       stations: store.stations, at: scheduleDate) {
                     Section("Scheduled A route example") {
                         TripRouteLabels(routes: ride.leg.routeIDs)
-                        Text("At \(origin.stop.name), board toward \(ride.headsign).")
+                        Text("From \(origin.stop.name) toward \(ride.headsign)")
                         Text(ride.leg.rideInstruction(to: destination.stop.name)).font(.headline)
                         if ride.leg.direction == "S" {
                             Text("Far Rockaway trains do not serve Lefferts Blvd on this schedule.")
@@ -103,7 +113,9 @@ struct DirectionsView: View {
                     .listRowBackground(expandedPanel ? Color.clear : nil)
                 } else if origin.catalogOnly || destination.catalogOnly {
                     ContentUnavailableView("Subway routing unavailable", systemImage: "tram",
-                                           description: Text("The route map does not cover this branch. Check station arrivals for predictions."))
+                                           description: Text(origin.id == "A65" || destination.id == "A65"
+                                               ? "No direct example is available for these stations in the current schedule. Transfers and maps are not covered for this branch."
+                                               : "The route map does not cover this branch. Check station arrivals for predictions."))
                         .listRowBackground(expandedPanel ? Color.clear : nil)
                 } else {
                     let plans = TripPlanner.plans(lines: store.lines, stations: store.stations, from: origin, to: destination)

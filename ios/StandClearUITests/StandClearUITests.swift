@@ -1980,6 +1980,36 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testDirectLeffertsDirectionsShowsScheduleOnly() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-scheduled-catalog"])
+        app.buttons["moreButton"].tap()
+        moreAction(.directions, in: app)?.tap()
+        for (picker, query, id) in [("originPicker", "Rockaway Blvd", "A61"), ("destinationPicker", "Lefferts", "A65")] {
+            XCTAssertTrue(app.buttons[picker].waitForExistence(timeout: 10))
+            app.buttons[picker].tap()
+            let field = app.searchFields["Search subway stations"]
+            guard focusSearchField(field, in: app) else { return }
+            field.typeText(query)
+            selectStationResult(id, query: query, in: app)
+        }
+        let list = app.collectionViews["directionsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let grabber = app.buttons["Sheet Grabber"]
+        if grabber.exists, grabber.value as? String == "Half screen" { grabber.doubleTap() }
+        for text in ["From Rockaway Blvd toward Ozone Park-Lefferts Blvd",
+                     "Ride to Ozone Park-Lefferts Blvd · 3 stops",
+                     "Far Rockaway trains do not serve Lefferts Blvd on this schedule.",
+                     "Scheduled stops only. No live departure, travel time or map preview. Check service before boarding."] {
+            XCTAssertTrue(list.staticTexts[text].waitForExistence(timeout: 5), text)
+        }
+        XCTAssertFalse(list.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tripPlan-'")).firstMatch.exists)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "Scheduled A from Rockaway Blvd to Lefferts"
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
+    @MainActor
     func testScheduledLeffertsSearchOpensWithoutInventingPredictions() {
         let app = launchForMoreMenu(arguments: ["--ui-test-scheduled-catalog"])
         app.buttons["searchButton"].tap()
@@ -1994,7 +2024,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertEqual(list.value as? String, "A65")
         XCTAssertTrue(list.staticTexts["No upcoming predictions"].waitForExistence(timeout: 10))
         XCTAssertFalse(list.descendants(matching: .any)["stationArrivalCover"].exists)
-        let limitation = NSPredicate(format: "label CONTAINS %@", "Subway routing unavailable for this station")
+        let limitation = NSPredicate(format: "label CONTAINS %@", "Mapped subway routing unavailable for this station. Directions may show direct scheduled A examples only.")
         XCTAssertTrue(list.descendants(matching: .any).matching(limitation).firstMatch.waitForExistence(timeout: 5))
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "Lefferts station without live predictions"
