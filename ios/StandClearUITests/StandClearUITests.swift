@@ -3996,6 +3996,9 @@ final class StandClearUITests: XCTestCase {
                     let frame = sample.frame
                     if bounds.contains(frame), frame.minY >= top, frame.maxY <= bottom,
                        app.windows.firstMatch.frame.contains(frame) {
+                        guard frame.width >= 44, frame.height >= 44 else {
+                            return XCTFail("Undersized transfer Retry \(frame)", file: file, line: line)
+                        }
                         guard let current = try? element.snapshot(), current.frame == frame,
                               current.identifier == sample.identifier, current.isEnabled else { continue }
                         if element.isHittable { return }
@@ -4730,7 +4733,10 @@ final class StandClearUITests: XCTestCase {
             add(attachment)
         }
         // Both legs can offer Retry. Exercise the transfer leg specifically.
-        let retry = prediction.buttons["legRetryArrivals-N:N:R11>R05"]
+        // Resolve the unique leg ID directly. Traversing the prediction subtree
+        // can outlive the AX element between resolution and the hit-point query.
+        let retryID = "legRetryArrivals-N:N:R11>R05"
+        let retry = app.buttons.matching(identifier: retryID).element
         revealPlaceElement(retry, in: list, avoidSheetToolbar: true, transferRetry: true)
         XCTAssertTrue(prediction.staticTexts["Current predictions unavailable."].exists)
         XCTAssertFalse(prediction.staticTexts["N · 17 min"].exists)
@@ -4758,7 +4764,10 @@ final class StandClearUITests: XCTestCase {
         }
         let window = app.windows.firstMatch.frame
         guard retry.exists else { return XCTFail("Transfer Retry disappeared after reveal") }
+        capture("Broadway transfer awaiting arrival retry")
         guard let sample = try? retry.snapshot() else { return XCTFail("Transfer Retry snapshot unavailable") }
+        XCTAssertEqual(sample.identifier, retryID)
+        XCTAssertTrue(sample.isEnabled)
         XCTAssertEqual(sample.label, "Retry arrivals")
         let frame = sample.frame
         guard !frame.isEmpty, !frame.isInfinite, frame.minX.isFinite, frame.maxX.isFinite,
@@ -4769,8 +4778,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(frame.height, 44)
         XCTAssertTrue(window.contains(frame) && bounds.contains(frame) && frame.minY >= top && frame.maxY <= bottom,
                       "Transfer Retry \(frame) outside window \(window), list \(bounds), visible y \(top)...\(bottom)")
-        XCTAssertTrue(retry.isHittable)
-        capture("Broadway transfer awaiting arrival retry")
+        guard retry.isHittable else { return XCTFail("Transfer Retry is not hittable") }
         retry.tap()
         let nextN = prediction.staticTexts["N · 17 min"]
         XCTAssertTrue(nextN.waitForExistence(timeout: 15))
