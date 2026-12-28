@@ -88,6 +88,19 @@ struct DirectionsView: View {
                     ContentUnavailableView("Same station", systemImage: "mappin.and.ellipse",
                                            description: Text("Choose a different destination to plan a subway trip."))
                         .listRowBackground(expandedPanel ? Color.clear : nil)
+                } else if let ride = TripPlanner.Network.scheduledRide(from: origin, to: destination,
+                                                                       stations: store.stations, at: .now) {
+                    Section("Scheduled A route example") {
+                        TripRouteLabels(routes: ride.leg.routeIDs)
+                        Text("At \(origin.stop.name), board toward \(ride.headsign).")
+                        Text(ride.leg.rideInstruction(to: destination.stop.name)).font(.headline)
+                        if ride.leg.direction == "S" {
+                            Text("Far Rockaway trains do not serve Lefferts Blvd on this schedule.")
+                        }
+                        Text("Scheduled stops only. No live departure, travel time or map preview. Check service before boarding.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(expandedPanel ? Color.clear : nil)
                 } else if origin.catalogOnly || destination.catalogOnly {
                     ContentUnavailableView("Subway routing unavailable", systemImage: "tram",
                                            description: Text("The route map does not cover this branch. Check station arrivals for predictions."))

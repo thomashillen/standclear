@@ -113,6 +113,44 @@ enum TripPlanner {
             }
         }
 
+        // MTA 20261028 fall pick. Verify both directions with scripts/verify_lefferts.py.
+        // Separate from mapped plans: no shape, transfer edges or travel time for this pilot.
+        private static let leffertsPatterns = [
+            ("A..S57R", "Ozone Park-Lefferts Blvd", "A02 A03 A05 A06 A07 A09 A12 A15 A24 A27 A28 A31 A32 A34 A36 A38 A40 A41 A42 A46 A48 A51 A55 A57 A59 A60 A61 A63 A64 A65"),
+            ("A..N54R", "Inwood-207 St", "A65 A64 A63 A61 A60 A59 A57 A55 A51 A48 A46 A42 A41 A40 A38 A36 A34 A32 A31 A28 A27 A24 A15 A12 A09 A07 A06 A05 A03 A02"),
+        ]
+
+        struct ScheduledRide {
+            let pattern: String
+            let headsign: String
+            let stops: [String]
+            let leg: NativeTripLeg
+        }
+
+        static func scheduledRide(from: Station, to: Station, stations: [Station], at date: Date) -> ScheduledRide? {
+            guard from.id != to.id, from.id == "A65" || to.id == "A65" else { return nil }
+            for (pattern, headsign, sequence) in leffertsPatterns {
+                let ids = sequence.split(separator: " ").map(String.init)
+                guard let start = ids.firstIndex(where: from.stopIDs.contains),
+                      let end = ids.firstIndex(where: to.stopIDs.contains), start < end else { continue }
+                let segment = Array(ids[start...end])
+                // Never compact a missing call or join two branches at Rockaway Blvd.
+                guard segment.allSatisfy({ id in
+                    stations.contains { station in
+                        guard station.stopIDs.contains(id), station.scheduledDays["A"] == 127,
+                              let window = station.scheduleWindow, window.start == "20261101",
+                              window.end == "20270515" else { return false }
+                        return window.warning(at: date) == nil
+                    }
+                }) else { continue }
+                let leg = NativeTripLeg(routeId: "A", direction: pattern == "A..S57R" ? "S" : "N",
+                                        boardStopId: ids[start], alightStopId: ids[end],
+                                        boardComplexId: from.id, alightComplexId: to.id, stopCount: end - start)
+                return ScheduledRide(pattern: pattern, headsign: headsign, stops: segment, leg: leg)
+            }
+            return nil
+        }
+
         func plans(from: Station, to: Station) -> [NativeTripPlan] {
             let origins = Set(from.stopIDs.compactMap { complexByStop[$0] })
             let destinations = Set(to.stopIDs.compactMap { complexByStop[$0] })
