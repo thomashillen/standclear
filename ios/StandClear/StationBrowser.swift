@@ -380,6 +380,15 @@ struct StationArrivals: View {
         #endif
     }
 
+    private func stationAdvisories(_ now: Date) -> some View {
+        StationAlertSection(station: station, load: alerts.scoped(to: station.id), now: now) {
+            #if DEBUG && targetEnvironment(simulator)
+                alertRetryID = UUID()
+            #endif
+            alertsRetry += 1
+        }
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { _ in
             let now = Date.now
@@ -387,14 +396,11 @@ struct StationArrivals: View {
             let groups = fresh ? StationArrivalGroup.groups(Transit.arrivals(for: station, snapshot: store.snapshot, now: now)) : []
             let caveat = "MTA predictions may change. Missing predictions do not mean no service. Partial upstream outages may omit routes."
             List {
-                if fresh, !groups.isEmpty {
+                // Keep disclosure identity stable as predictions expire or recover.
+                stationAdvisories(now)
+                if !groups.isEmpty {
                     StationArrivalCover(groups: groups, store: store, now: now)
-                }
-                StationAlertSection(station: station, load: alerts.scoped(to: station.id), now: now) {
-                    #if DEBUG && targetEnvironment(simulator)
-                        alertRetryID = UUID()
-                    #endif
-                    alertsRetry += 1
+                        .id(station.id)
                 }
                 if !fresh || groups.isEmpty {
                     Section {
@@ -411,11 +417,12 @@ struct StationArrivals: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
-                ForEach(groups) { group in
-                    StationDirectionSection(group: group, store: store, now: now,
-                                            footer: group.id == groups.last?.id ? caveat : nil)
+                if !groups.isEmpty {
+                    Text(caveat)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
-                .id(station.id)
             }
             .accessibilityIdentifier("stationArrivalsList")
             .accessibilityValue(station.id)
@@ -507,137 +514,135 @@ private struct StationArrivalCover: View {
     let now: Date
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var primaryDirections: [StationArrivalGroup] {
-        groups.filter { $0.direction == .north || $0.direction == .south }
-    }
-
     var body: some View {
         Section {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    VStack(spacing: 10) {
-                        directionCards
-                    }
+            VStack(spacing: 8) {
+                let primary = groups.filter { $0.direction != .unknown }
+                let stacked = VStack(spacing: 8) {
+                    ForEach(primary) { group in card(group) }
+                }
+                if typeSize >= .xxLarge {
+                    stacked
                 } else {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 10) {
-                            directionCards
+                            ForEach(primary) { group in
+                                card(group).frame(minWidth: 320)
+                            }
                         }
-                        VStack(spacing: 10) {
-                            directionCards
-                        }
+                        stacked
                     }
                 }
+                ForEach(groups.filter { $0.direction == .unknown }) { group in card(group) }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("stationArrivalCover")
-        } header: {
-            Text("Upcoming trains")
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
     }
 
-    @ViewBuilder private var directionCards: some View {
-        ForEach(primaryDirections) { group in
-            StationDirectionCover(group: group, store: store, now: now)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-    }
-}
+    @State private var expanded: Set<ArrivalDirection> = []
+    @State private var details: Set<String> = []
 
-private struct StationDirectionCover: View {
-    let group: StationArrivalGroup
-    let store: TransitStore
-    let now: Date
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func card(_ group: StationArrivalGroup) -> some View {
+        let open = expanded.contains(group.direction)
+        let visible = group.visible(expanded: open)
+        let counts = Dictionary(grouping: visible.compactMap { $0.countdown(at: now) }, by: { $0 }).mapValues { $0.count }
+        return VStack(alignment: .leading, spacing: 2) {
             Text(group.direction.title)
                 .font(.headline)
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("stationArrivalCover-\(group.direction.rawValue)")
-            if group.arrivals.isEmpty {
-                Text("No prediction")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(group.arrivals.prefix(3)) { arrival in
-                    StationCoverArrival(arrival: arrival, store: store, now: now)
-                }
-            }
-        }
-        .padding(12)
-        .frame(minHeight: 44, alignment: .topLeading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct StationCoverArrival: View {
-    let arrival: Arrival
-    let store: TransitStore
-    let now: Date
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            RouteBadge(routeID: arrival.routeId,
-                       color: store.lines.first { $0.routeId == TransitRouteIdentity(arrival.routeId).baseID }?.color ?? "808080")
-            Text(arrival.destinationName(in: store.lines).map { "To \($0)" } ?? "Destination unavailable")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Text(arrival.countdown(at: now) ?? "Elapsed")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(coverAccessibilityLabel)
-        .accessibilityIdentifier("stationCoverArrival-\(arrival.id)")
-    }
-
-    private var coverAccessibilityLabel: String {
-        let route = TransitRouteIdentity(arrival.routeId).spokenName
-        let destination = arrival.destinationName(in: store.lines).map { "to \($0)" } ?? "destination unavailable"
-        let countdown = arrival.countdown(at: now).map { "predicted in \($0)" } ?? "prediction elapsed"
-        return "\(route), \(destination), \(countdown)"
-    }
-}
-
-private struct StationDirectionSection: View {
-    let group: StationArrivalGroup
-    let store: TransitStore
-    let now: Date
-    let footer: String?
-    @State private var expanded = false
-
-    var body: some View {
-        Section {
-            if group.arrivals.isEmpty {
+            if visible.isEmpty {
                 Text("No upcoming predictions reported.")
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(group.visible(expanded: expanded)) { arrival in
-                    ArrivalRow(arrival: arrival, store: store, now: now, showsDirection: false)
-                }
-                if group.overflowCount > 0 {
-                    let title = expanded ? "Show less" : "Show all (\(group.overflowCount) more)"
-                    Button(title) { expanded.toggle() }
-                        .accessibilityLabel("\(title), \(group.direction.title)")
-                        .accessibilityIdentifier("stationArrivalToggle-\(group.direction.rawValue)")
-                }
             }
-        } header: {
-            Text(group.direction.title)
-                .accessibilityIdentifier("stationArrivalHeader-\(group.direction.rawValue)")
-        } footer: {
-            if let footer {
-                Text(footer)
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, arrival in
+                let previous = index > 0 ? visible[index - 1] : nil
+                let repeated = previous.map { NearbyArrivalGroup.groups([$0, arrival]).count == 1 } ?? false
+                let tied = arrival.countdown(at: now).map { counts[$0, default: 0] > 1 } ?? false
+                departure(arrival, repeated: repeated, tied: tied)
+            }
+            if group.overflowCount > 0 {
+                let title = open ? "Show less" : "Show all (\(group.overflowCount) more)"
+                Button {
+                    expanded.formSymmetricDifference([group.direction])
+                } label: {
+                    Text(title).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(title), \(group.direction.title)")
+                .accessibilityIdentifier("stationArrivalToggle-\(group.direction.rawValue)")
             }
         }
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("stationArrivalHeader-\(group.direction.rawValue)")
+    }
+
+    private func departure(_ arrival: Arrival, repeated: Bool, tied: Bool) -> some View {
+        let service = TransitRouteIdentity(arrival.routeId)
+        let destination = arrival.destinationName(in: store.lines).map { "To \($0)" } ?? "Destination unavailable"
+        let minutes = arrival.countdown(at: now) ?? "Prediction elapsed"
+        let clock = Date(timeIntervalSince1970: arrival.eta).formatted(date: .omitted, time: .standard)
+        let open = details.contains(arrival.id)
+        let prediction = arrival.countdown(at: now).map { "Predicted in \($0)" } ?? "Prediction elapsed"
+        let label = "\(service.spokenName), \(arrival.directionLabel), \(destination), \(prediction), \(clock)"
+        return VStack(alignment: .trailing, spacing: 0) {
+            Button {
+                details.formSymmetricDifference([arrival.id])
+            } label: {
+                let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    if repeated {
+                        Text("Following")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        HStack(spacing: 6) {
+                            RouteBadge(routeID: arrival.routeId,
+                                       color: store.lines.first { $0.routeId == service.baseID }?.color ?? "808080")
+                            Text(service.isExpress ? "\(destination) · Express" : destination)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(spacing: 6) {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(minutes).monospacedDigit().font(.headline)
+                            if tied && !open {
+                                Text(clock).monospacedDigit().font(.caption)
+                            }
+                        }
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 88, alignment: .trailing)
+                    .layoutPriority(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 45, alignment: .trailing)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("arrivalRow-\(arrival.id)")
+            if open {
+                Text("Predicted arrival: \(clock)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("stationArrivalClock-\(arrival.id)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("stationCoverArrival-\(arrival.id)")
     }
 }
 

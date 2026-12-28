@@ -613,6 +613,13 @@ final class TransitStore {
                 if includeMuseum {
                     arrivals += museumArrivals(at: timestamp)
                 }
+                if ProcessInfo.processInfo.arguments.contains("--ui-test-advisory-overflow") {
+                    // Four more Wall St trains join the existing northbound prediction.
+                    for index in 1 ... 4 {
+                        arrivals.append(arrival(id: "advisory-4-\(index)", route: "4", stop: "419", direction: "N",
+                                                destination: "629", eta: timestamp + Double(180 + 90 * index)))
+                    }
+                }
                 arrivals += groupedArrivals(at: timestamp)
                 // Keep future ETAs so only the report age suppresses the predictions.
                 let staleReport = !arrivalsRetried && ProcessInfo.processInfo.arguments.contains("--ui-test-stale-arrivals")

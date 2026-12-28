@@ -118,6 +118,25 @@ class FocusedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
             gate.focused_plan(inventory, paths)
 
+    def test_station_cards_add_required_cases_to_broad_coverage(self):
+        extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+                 "testSettingsFromMoreStaysVisibleAcrossLayouts",
+                 "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground"]
+        cases = [self.prefix + name for name in (
+            "testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts",
+            "testBusyStationArrivalGroupsExpandIndependently",
+            "testStationDensityAtLargestAccessibilityText",
+            "testStationDensityInExpandedControlRegion",
+            "testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow",
+            "testStationAdvisorySurvivesFailedRetryAndRecovers")]
+        inventory = self.inventory + [self.prefix + name for name in extra] + cases
+        paths = ["ios/StandClear/StationBrowser.swift"]
+        baseline = gate.focused_plan(inventory, paths)
+        paths.append("ios/StandClear/StationAlerts.swift")
+        self.assertEqual(gate.focused_plan(inventory, paths)["selected"], sorted(baseline["selected"] + cases))
+        with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
+            gate.focused_plan(inventory[:-1], paths)
+
     def test_marker_unit_is_required_on_its_branch(self):
         branch = "fix/native-alert-accessibility-marker"
         paths = ["ios/StandClear/TransitArtwork.swift"]
