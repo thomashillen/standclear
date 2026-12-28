@@ -66,12 +66,12 @@ enum PlaceRouting {
             .distance(from: CLLocation(latitude: end.latitude, longitude: end.longitude))
     }
 
-    private static func nearby(_ coordinate: CLLocationCoordinate2D, stations: [Station], meters: Double, limit: Int) -> [Station] {
+    private static func nearby(_ coordinate: CLLocationCoordinate2D, stations: [Station], meters: Double) -> [Station] {
         let ranked = stations.compactMap { station -> (station: Station, meters: Double)? in
             guard let separation = distance(from: coordinate, to: station.stop), separation <= meters else { return nil }
             return (station, separation)
         }.sorted { $0.meters == $1.meters ? $0.station.id < $1.station.id : $0.meters < $1.meters }
-        return ranked.prefix(limit).map(\.station)
+        return ranked.map(\.station)
     }
 
     static func options(to place: CLLocationCoordinate2D, from manual: Station?, location: CLLocationCoordinate2D?,
@@ -89,14 +89,20 @@ enum PlaceRouting {
         if let manual {
             origins = [manual]
         } else if let location {
-            origins = nearby(location, stations: stations, meters: originSearchMeters, limit: 4)
+            origins = nearby(location, stations: stations, meters: originSearchMeters)
         } else {
             return .noOrigin
         }
         guard !origins.isEmpty else { return .noOrigin }
-        let destinations = nearby(place, stations: stations, meters: destinationSearchMeters, limit: 6)
+        let destinations = nearby(place, stations: stations, meters: destinationSearchMeters)
         guard !destinations.isEmpty else { return .noNearbyStation }
 
+        // Keep nearby coverage for direct walks. Only rail candidates consume
+        // the four/six routing slots, and a manual start is never substituted.
+        let platforms = Set(lines.filter { $0.stops.count >= 2 }.flatMap { $0.stops.map(\.id) })
+        func routable(_ station: Station) -> Bool { !station.stopIDs.isDisjoint(with: platforms) }
+        let railOrigins = origins.filter(routable).prefix(4)
+        let railDestinations = destinations.filter(routable).prefix(6)
         let graph = TripPlanner.Network(lines: lines, stations: stations)
         let routeByID = Dictionary(lines.map { ($0.routeId, $0) }, uniquingKeysWith: { first, _ in first })
         var candidates: [(route: Route, score: Double)] = []
@@ -107,8 +113,8 @@ enum PlaceRouting {
         {
             candidates.append((.walk(from: start), meters * 1.3 / 1.4))
         }
-        for origin in origins {
-            for destination in destinations where origin.id != destination.id {
+        for origin in railOrigins {
+            for destination in railDestinations where origin.id != destination.id {
                 for trip in graph.plans(from: origin, to: destination) {
                     guard let first = trip.legs.first, let last = trip.legs.last,
                           let boarding = routeByID[first.routeId]?.stops.first(where: { $0.id == first.boardStopId }),
@@ -659,7 +665,7 @@ struct PlacePreview: View {
         case .noNearbyStation:
             ContentUnavailableView("No station nearby", systemImage: "mappin.slash", description: Text("Try a different starting point or destination."))
         case .noConnection:
-            ContentUnavailableView("No subway route found", systemImage: "tram", description: Text("No direct or one-transfer trip connects the stations checked."))
+            ContentUnavailableView("No subway route found", systemImage: "tram", description: Text("No direct or one-transfer trip was found in the available data. Some branches are missing from routing."))
         case .noUsableWalk:
             ContentUnavailableView("No usable walking connection", systemImage: "figure.walk", description: Text("The routes checked had no walking directions or exceeded the 2.5 km walking limit. Try another starting point."))
         }
@@ -937,6 +943,9 @@ private struct PlaceEndpointPicker: View {
                             VStack(alignment: .leading) {
                                 Text(station.stop.name)
                                 RouteBadgeGroup(routes: station.routes)
+                                if let note = station.scheduleNote(at: .now) {
+                                    Text(note).font(.caption).foregroundStyle(.secondary)
+                                }
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.accessibilityIdentifier("stationChoice-\(station.id)")
                     }

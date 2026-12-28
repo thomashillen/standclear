@@ -88,6 +88,10 @@ struct DirectionsView: View {
                     ContentUnavailableView("Same station", systemImage: "mappin.and.ellipse",
                                            description: Text("Choose a different destination to plan a subway trip."))
                         .listRowBackground(expandedPanel ? Color.clear : nil)
+                } else if origin.catalogOnly || destination.catalogOnly {
+                    ContentUnavailableView("Subway routing unavailable", systemImage: "tram",
+                                           description: Text("The route map does not cover this branch. Check station arrivals for predictions."))
+                        .listRowBackground(expandedPanel ? Color.clear : nil)
                 } else {
                     let plans = TripPlanner.plans(lines: store.lines, stations: store.stations, from: origin, to: destination)
                     if plans.isEmpty {
@@ -230,6 +234,9 @@ struct DirectionStationPicker: View {
                     VStack(alignment: .leading) {
                         Text(station.stop.name)
                         RouteBadgeGroup(routes: station.routes)
+                        if let note = station.scheduleNote(at: .now) {
+                            Text(note).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .accessibilityIdentifier("stationChoice-\(station.id)")

@@ -1980,6 +1980,29 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testScheduledLeffertsSearchOpensWithoutInventingPredictions() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-scheduled-catalog"])
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields[unifiedSearchPrompt]
+        guard focusSearchField(search, in: app) else { return }
+        search.typeText("Lefferts\n")
+        XCTAssertTrue(app.buttons["station-A65"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["station-A65"].label.contains("Ozone Park-Lefferts Blvd"))
+        selectSearchResult("A65", query: "Lefferts", in: app)
+        let list = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        XCTAssertEqual(list.value as? String, "A65")
+        XCTAssertTrue(list.staticTexts["No upcoming predictions"].waitForExistence(timeout: 10))
+        XCTAssertFalse(list.descendants(matching: .any)["stationArrivalCover"].exists)
+        let limitation = NSPredicate(format: "label CONTAINS %@", "Subway routing unavailable for this station")
+        XCTAssertTrue(list.descendants(matching: .any).matching(limitation).firstMatch.waitForExistence(timeout: 5))
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Lefferts station without live predictions"
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
+    @MainActor
     func testStationAdvisoryStaysOpenWhenArrivalsRecoverToOverflow() {
         let app = launchForMoreMenu(arguments: ["--ui-test-stale-arrivals", "--ui-test-advisory-overflow"])
         app.buttons["searchButton"].tap()

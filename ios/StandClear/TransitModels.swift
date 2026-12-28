@@ -20,12 +20,97 @@ struct SubwayLine: Decodable, Identifiable {
     let shape: [[Double]]
     /// Verified platform suffix for travel in the static stop array order.
     var directionTowardEnd: String? = nil
+    // Lookup only. Never splice branch stops into ordered track geometry.
+    var scheduledNames: [String: String] = [:]
+    private enum CodingKeys: CodingKey { case id, routeId, color, stops, shape, directionTowardEnd }
     var coordinates: [CLLocationCoordinate2D] {
         shape.compactMap { $0.count == 2 ? .init(latitude: $0[1], longitude: $0[0]) : nil }
     }
 }
 
-struct StaticData: Decodable { let lines: [String: SubwayLine] }
+struct ScheduleWindow {
+    let start, end: String
+
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }
+
+    private static func valid(_ value: String) -> Bool {
+        guard value.utf8.count == 8, value.utf8.allSatisfy({ (48...57).contains($0) }),
+              let number = Int(value), number / 10000 > 0 else { return false }
+        return DateComponents(year: number / 10000, month: number / 100 % 100, day: number % 100)
+            .isValidDate(in: calendar)
+    }
+
+    init?(start: String, end: String) {
+        guard Self.valid(start), Self.valid(end), start <= end else { return nil }
+        self.start = start
+        self.end = end
+    }
+
+    func warning(at date: Date) -> String? {
+        let parts = Self.calendar.dateComponents([.year, .month, .day], from: date)
+        let today = String(format: "%04d%02d%02d", parts.year!, parts.month!, parts.day!)
+        func display(_ key: String) -> String {
+            "\(key.prefix(4))-\(key.dropFirst(4).prefix(2))-\(key.suffix(2))"
+        }
+        if today < start { return "Schedule starts \(display(start))" }
+        if today > end { return "Schedule expired \(display(end))" }
+        return nil
+    }
+}
+
+struct StationCatalog: Decodable {
+    struct Parent: Decodable {
+        let id, name: String
+        let lat, lng: Double
+        // Monday through Sunday, low bit first. Zero denotes exception-only service.
+        let routeDays: [String: Int]
+    }
+
+    let version: Int
+    let feedVersion, start, end: String
+    let stations: [Parent]
+
+    func valid(for lines: [String: SubwayLine]) -> Bool {
+        let ids = Set(stations.map(\.id))
+        let routes = Set(lines.values.map(\.routeId))
+        return version == 1 && !feedVersion.isEmpty && ScheduleWindow(start: start, end: end) != nil &&
+            !stations.isEmpty && ids.count == stations.count &&
+            lines.values.allSatisfy { line in line.stops.allSatisfy { ids.contains($0.id) } } &&
+            stations.allSatisfy { parent in
+                !parent.id.isEmpty && !parent.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                    (40...41).contains(parent.lat) && (-75 ... -73).contains(parent.lng) &&
+                    !parent.routeDays.isEmpty && parent.routeDays.allSatisfy {
+                        routes.contains($0.key) && (0...127).contains($0.value)
+                    }
+            }
+    }
+}
+
+struct StaticData: Decodable {
+    let lines: [String: SubwayLine]
+    let stationCatalog: StationCatalog?
+
+    private enum CodingKeys: CodingKey { case lines, stationCatalog }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var geometry = try container.decode([String: SubwayLine].self, forKey: .lines)
+        if let catalog = try? container.decode(StationCatalog.self, forKey: .stationCatalog),
+           catalog.valid(for: geometry) {
+            stationCatalog = catalog
+            let names = Dictionary(uniqueKeysWithValues: catalog.stations.map { ($0.id, $0.name) })
+            for key in Array(geometry.keys) { geometry[key]?.scheduledNames = names }
+        } else {
+            stationCatalog = nil
+        }
+        lines = geometry
+    }
+}
+
 struct Train: Decodable, Identifiable {
     let id: String
     let routeId: String
@@ -168,7 +253,7 @@ struct Arrival: Decodable, Identifiable {
         // name or a static terminus that could mislabel short-turn service.
         let routeStop = lines.first { $0.routeId == routeId }?.stops.first { $0.id == destStopId }
         let stop = routeStop ?? lines.lazy.flatMap(\.stops).first { $0.id == destStopId }
-        guard let name = stop?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        guard let name = (stop?.name ?? lines.first?.scheduledNames[destStopId])?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         return name
     }
 
@@ -212,13 +297,32 @@ struct Station: Identifiable {
     let stop: Stop
     let stopIDs: Set<String>
     let routes: [String]
+    var catalogOnly = false
+    var scheduledDays: [String: Int] = [:]
+
+    var scheduleWindow: ScheduleWindow?
+
+    func scheduleNote(at date: Date) -> String? {
+        if let warning = scheduleWindow?.warning(at: date) { return warning }
+        let limited = routes.compactMap { route -> String? in
+            guard let days = scheduledDays[route], days != 127 else { return nil }
+            let pattern = switch days {
+            case 31: "weekdays"
+            case 96: "weekends"
+            case 0: "special dates"
+            default: "select days"
+            }
+            return "\(TransitRouteIdentity(route).bullet) \(pattern)"
+        }
+        return limited.isEmpty ? nil : "Scheduled: " + limited.joined(separator: ", ")
+    }
 }
 
 enum Transit {
     /// Generated from lib/stopsIndex.ts's explicit allowlist, never name/proximity merging.
     static let complexes: [[String]] = [["635", "L03", "R20"], ["132", "D19", "L02"], ["A31", "L01"], ["127", "725", "R16", "902"], ["631", "723", "901"], ["D17", "R17"], ["125", "A24"], ["629", "R11"], ["630", "F11"], ["A32", "D20"], ["637", "D21"], ["235", "D24", "R31"], ["A51", "J27", "L22"], ["719", "G22", "F09"], ["232", "423"], ["A41", "R29"], ["229", "418", "A38", "M22"], ["F15", "M18"]]
 
-    static func stations(_ lines: [SubwayLine]) -> [Station] {
+    static func stations(_ lines: [SubwayLine], catalog: StationCatalog? = nil) -> [Station] {
         var stops: [String: Stop] = [:]
         var routes: [String: Set<String>] = [:]
         for line in lines.sorted(by: { $0.routeId < $1.routeId }) {
@@ -226,6 +330,15 @@ enum Transit {
                 stops[stop.id] = stop
                 routes[stop.id, default: []].insert(line.routeId)
             }
+        }
+        let window = catalog.flatMap { ScheduleWindow(start: $0.start, end: $0.end) }
+        let represented = Set(stops.keys)
+        var schedules: [String: [String: Int]] = [:]
+        for parent in catalog?.stations ?? [] {
+            stops[parent.id] = Stop(id: parent.id, name: parent.name, lat: parent.lat, lng: parent.lng,
+                                    shapeIdx: stops[parent.id]?.shapeIdx ?? -1)
+            routes[parent.id] = Set(parent.routeDays.keys)
+            schedules[parent.id] = parent.routeDays
         }
         var consumed = Set<String>()
         var result: [Station] = []
@@ -239,8 +352,13 @@ enum Transit {
                             lat: members.map(\.lat).reduce(0, +) / Double(members.count),
                             lng: members.map(\.lng).reduce(0, +) / Double(members.count), shapeIdx: first.shapeIdx)
             consumed.formUnion(present)
+            var days: [String: Int] = [:]
+            for member in ordered {
+                for (route, mask) in schedules[member] ?? [:] { days[route, default: 0] |= mask }
+            }
             result.append(Station(id: canonical, stop: stop, stopIDs: present,
-                                  routes: Set(present.flatMap { routes[$0] ?? [] }).sorted()))
+                                  routes: Set(present.flatMap { routes[$0] ?? [] }).sorted(),
+                                  catalogOnly: present.isDisjoint(with: represented), scheduledDays: days, scheduleWindow: window))
         }
         return result.sorted { $0.stop.name < $1.stop.name }
     }

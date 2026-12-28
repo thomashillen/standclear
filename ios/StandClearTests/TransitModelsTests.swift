@@ -5,6 +5,104 @@ import XCTest
 final class TransitModelsTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @MainActor
+    func testScheduledBranchDiscoveryAndLiveEvidence() throws {
+        let patterns = ["A": ["A61", "H01"], "J": ["J14", "J15"], "2": ["257", "256"],
+                        "5": ["257", "256"], "R": ["G08", "G09"]]
+        let stops: [(String, String, Double, Double)] = [
+            ("A61", "Rockaway Blvd", 40.680429, -73.843853), ("H01", "Aqueduct Racetrack", 40.672097, -73.835919),
+            ("J14", "104 St", 40.695178, -73.84433), ("J15", "Woodhaven Blvd", 40.693879, -73.851576),
+            ("257", "New Lots Av", 40.666235, -73.884079), ("256", "Van Siclen Av", 40.665449, -73.889395),
+            ("G08", "Forest Hills-71 Av", 40.721691, -73.844521), ("G09", "67 Av", 40.726523, -73.852719),
+            ("A63", "104 St", 40.681711, -73.837683), ("A65", "Ozone Park-Lefferts Blvd", 40.685951, -73.825798),
+            ("247", "Flatbush Av-Brooklyn College", 40.632836, -73.947642), ("R45", "Bay Ridge-95 St", 40.616622, -74.030876),
+        ]
+        var parents: [[String: Any]] = []
+        for (id, name, lat, lng) in stops {
+            var days: [String: Int] = [:]
+            for (route, ids) in patterns where ids.contains(id) { days[route] = 127 }
+            if id == "A63" || id == "A65" { days = ["A": 127] }
+            if id == "247" { days = ["2": 127, "5": 31] }
+            if id == "R45" { days = ["R": 127] }
+            parents.append(["id": id, "name": name, "lat": lat, "lng": lng, "routeDays": days])
+        }
+        var geometry: [String: Any] = [:]
+        for (route, ids) in patterns {
+            let ordered = try ids.enumerated().map { index, id in
+                var stop = try XCTUnwrap(parents.first { ($0["id"] as? String) == id })
+                stop["shapeIdx"] = index
+                return stop
+            }
+            geometry[route] = ["id": route, "routeId": route, "color": "000000", "shape": [], "stops": ordered] as [String: Any]
+        }
+        let payload: [String: Any] = ["lines": geometry, "stationCatalog": [
+            "version": 1, "feedVersion": "fixture", "start": "20261101", "end": "20270515", "stations": parents,
+        ] as [String: Any]]
+        let decoded = try JSONDecoder().decode(StaticData.self, from: JSONSerialization.data(withJSONObject: payload))
+        let lines = Array(decoded.lines.values)
+        let stations = Transit.stations(lines, catalog: try XCTUnwrap(decoded.stationCatalog))
+        let branch = try XCTUnwrap(Transit.searchStations(stations, query: "Lefferts").first)
+        XCTAssertEqual(branch.id, "A65")
+        XCTAssertEqual(Transit.searchStations(stations, query: "Ozone Park").first?.id, branch.id)
+        XCTAssertEqual(Set(Transit.searchStations(stations, query: "104 St").map(\.id)), ["J14", "A63"])
+        let flatbush = try XCTUnwrap(Transit.searchStations(stations, query: "Flatbush").first)
+        XCTAssertEqual(flatbush.scheduleNote(at: now), "Scheduled: 5 weekdays")
+        XCTAssertEqual(flatbush.scheduleNote(at: .distantPast), "Schedule starts 2026-11-01")
+        XCTAssertEqual(flatbush.scheduleNote(at: .distantFuture), "Schedule expired 2027-05-15")
+        let domain = "StandClear.Catalog.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        FavoriteStations(defaults: defaults).toggle("R45")
+        let saved = try XCTUnwrap(FavoriteStations(defaults: defaults).resolved(in: stations).first)
+        XCTAssertEqual(saved.stop.name, "Bay Ridge-95 St")
+        XCTAssertEqual(saved.stopIDs, ["R45"])
+        var selection = DirectionsSelection()
+        selection.setDestination(saved.id)
+        XCTAssertEqual(selection.destination(in: stations)?.id, "R45")
+        let closest = try XCTUnwrap(stations.first { $0.id == "A63" })
+        selection.suggestOrigin(stations: stations, coordinate: closest.stop.coordinate)
+        XCTAssertEqual(selection.originID, "A61")
+        selection.originID = branch.id
+        selection.suggestOrigin(stations: stations, coordinate: closest.stop.coordinate)
+        XCTAssertEqual(selection.originID, "A65")
+        let end = try XCTUnwrap(stations.first { $0.id == "H01" })
+        XCTAssertTrue(TripPlanner.plans(lines: lines, stations: stations, from: branch, to: end).isEmpty)
+        let prediction = Arrival(routeId: "A", stopId: "A65", direction: "N", eta: now.timeIntervalSince1970 + 150,
+                                 tripId: "branch", destStopId: nil)
+        let live = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: [prediction])
+        XCTAssertTrue(Transit.arrivals(for: branch, snapshot: nil, now: now).isEmpty)
+        XCTAssertEqual(Transit.arrivals(for: branch, snapshot: live, now: now).map(\.id), [prediction.id])
+        XCTAssertTrue(Transit.arrivals(for: branch, snapshot: live, now: now.addingTimeInterval(61)).isEmpty)
+    }
+
+    func testOptionalCatalogFallbackAndExactDestination() throws {
+        let parent = #"{"id":"A65","name":"Ozone Park-Lefferts Blvd","lat":40.685951,"lng":-73.825798,"routeDays":{"A":127}}"#
+        func decode(_ extra: String) throws -> StaticData {
+            let json = #"{"lines":{"A":{"id":"A","routeId":"A","color":"000000","shape":[],"stops":[{"id":"A61","name":"Rockaway Blvd","lat":40.68,"lng":-73.84,"shapeIdx":0}]}}"# + extra + "}"
+            return try JSONDecoder().decode(StaticData.self, from: Data(json.utf8))
+        }
+        let catalog = #","stationCatalog":{"version":1,"feedVersion":"fixture","start":"20261101","end":"20270515","stations":[{"id":"A61","name":"Rockaway Blvd","lat":40.68,"lng":-73.84,"routeDays":{"A":127}},"# + parent + "]}"
+        let arrival = Arrival(routeId: "A", stopId: "A61", direction: "S", eta: 0, tripId: "fixture", destStopId: "A65")
+        let loaded = try decode(catalog)
+        XCTAssertEqual(arrival.destinationName(in: Array(loaded.lines.values)), "Ozone Park-Lefferts Blvd")
+        XCTAssertEqual(loaded.lines["A"]?.stops.map(\.id), ["A61"])
+        for invalid in ["20260229", "20261301", "20270516", "２０２６１１０１", "2026111"] {
+            XCTAssertNil(try decode(catalog.replacingOccurrences(of: "20261101", with: invalid)).stationCatalog)
+        }
+        let leapDay = try XCTUnwrap(ScheduleWindow(start: "20280229", end: "20280229"))
+        let formatter = ISO8601DateFormatter()
+        XCTAssertNil(leapDay.warning(at: try XCTUnwrap(formatter.date(from: "2028-03-01T04:59:59Z"))))
+        XCTAssertEqual(leapDay.warning(at: try XCTUnwrap(formatter.date(from: "2028-03-01T05:00:00Z"))),
+                       "Schedule expired 2028-02-29")
+        for extra in ["", #","stationCatalog":false"#, catalog.replacingOccurrences(of: "40.685951", with: "91"),
+                      catalog.replacingOccurrences(of: "A65", with: "A61"), catalog.replacingOccurrences(of: "version\":1", with: "version\":2")] {
+            let data = try decode(extra)
+            XCTAssertNil(data.stationCatalog)
+            XCTAssertEqual(Transit.stations(Array(data.lines.values), catalog: data.stationCatalog).map(\.id), ["A61"])
+            XCTAssertNil(arrival.destinationName(in: Array(data.lines.values)))
+        }
+    }
+
     func testAdvisoryRouteTokensPreserveSourceAndRecognizeOnlyExactFlatKnownIDs() {
         let source = "[2][3] trains; Downtown [1] skips.\n[FS] and [6X] resume; [AX] [planned] [1,2] [ f ] [6x]."
         let content = AdvisoryTextContent(source)

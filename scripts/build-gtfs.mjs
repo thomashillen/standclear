@@ -2,6 +2,7 @@
 // Builds lib/gtfsData.json from MTA static GTFS at data/gtfs/
 // Re-run with `npm run build:gtfs` after downloading a fresh data/gtfs_subway.zip.
 
+import { stationCatalog, stopTimeReader } from "./station-catalog.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -84,6 +85,12 @@ for (const sid in shapes) {
 console.log("Reading trips.txt…");
 const tripsRows = parseCSV(path.join(GTFS_DIR, "trips.txt"));
 
+const catalog = stationCatalog(
+  parseCSV(path.join(GTFS_DIR, "feed_info.txt"))[0],
+  parseCSV(path.join(GTFS_DIR, "calendar.txt")),
+  parseCSV(path.join(GTFS_DIR, "calendar_dates.txt")), tripsRows, ROUTES,
+);
+
 // For each route, count shape usage; pick the longest shape (most points) as
 // the "canonical" line geometry, and pick the longest representative trip
 // (most stops) for the stop list.
@@ -125,20 +132,13 @@ const rl = readline.createInterface({
   input: fs.createReadStream(path.join(GTFS_DIR, "stop_times.txt")),
   crlfDelay: Infinity,
 });
-let firstLine = true;
+let readCall;
 for await (const line of rl) {
-  if (firstLine) { firstLine = false; continue; }
+  if (!readCall) { readCall = stopTimeReader(line); continue; }
   if (!line) continue;
-  // Fast prefix test before full CSV parse
-  const firstComma = line.indexOf(",");
-  if (firstComma < 0) continue;
-  const tripId = line.slice(0, firstComma);
+  const { tripId, sid, seq } = readCall(line);
+  catalog.record(tripId, sid);
   if (!candidateTrips[tripId]) continue;
-  const parts = parseCSVLine(line);
-  const stopId = parts[3] || parts[2] ? parts[3] : parts[1]; // safety; spec is [trip,arrival,departure,stop,seq] OR [trip,stop,arrival,departure,seq]
-  // Use known column positions: trip_id,stop_id,arrival_time,departure_time,stop_sequence
-  const sid = parts[1];
-  const seq = parseInt(parts[4], 10);
   if (!tripStops[tripId]) tripStops[tripId] = [];
   tripStops[tripId].push({ stopId: sid, seq });
 }
@@ -218,10 +218,12 @@ for (const routeId of ROUTES) {
   };
 }
 
-// Geometry is the only data this static asset exposes. Do not include a
-// wall-clock generation timestamp: it would create a deploy-worthy diff on
+// Do not include a wall-clock generation timestamp: it would create a deploy-worthy diff on
 // every scheduled refresh even when the MTA data is unchanged.
 const out = { lines };
+// Refresh discovery independently of previously verified map geometry.
+if (process.argv.includes("--catalog-only")) out.lines = JSON.parse(fs.readFileSync(OUTPUT, "utf8")).lines;
+out.stationCatalog = catalog.finish(stops);
 fs.writeFileSync(OUTPUT, JSON.stringify(out));
 console.log(`✔ Wrote ${OUTPUT}`);
-console.log(`  ${Object.keys(lines).length} lines, ${Object.values(lines).reduce((n, l) => n + l.stops.length, 0)} stops`);
+console.log(`  ${Object.keys(out.lines).length} lines, ${Object.values(out.lines).reduce((n, l) => n + l.stops.length, 0)} stops`);
