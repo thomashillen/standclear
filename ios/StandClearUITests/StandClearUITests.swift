@@ -2481,6 +2481,61 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testScheduledABranchesDistinguishStopsAndOpenFarRockaway() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-a-branches"])
+        let more = app.buttons["moreButton"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20))
+        more.tap()
+        let lines = app.buttons["linesButton"]
+        if lines.waitForExistence(timeout: 2) {
+            lines.tap()
+        } else {
+            let named = app.buttons.matching(NSPredicate(format: "label == %@", "Lines"))
+            XCTAssertEqual(named.count, 1)
+            named.element.tap()
+        }
+        let route = app.buttons["line-A"]
+        XCTAssertTrue(route.waitForExistence(timeout: 10))
+        XCTAssertEqual(route.value as? String, "Inwood, Lefferts Boulevard or Far Rockaway")
+        route.tap()
+
+        let list = app.collectionViews["lineStationList"]
+        let header = list.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "A branches · Dec 26, 2026 schedule · Not live")
+        ).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+
+        func daytime(_ origin: String, _ destination: String, _ count: Int) -> XCUIElement {
+            list.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                              destination, "Daytime from \(origin) · \(count) stops")).element
+        }
+        let inwood = "Inwood-207 St"
+        let lefferts = "Ozone Park-Lefferts Blvd"
+        let far = "Far Rockaway-Mott Av"
+        XCTAssertTrue(daytime(inwood, lefferts, 30).waitForExistence(timeout: 5))
+        XCTAssertTrue(daytime(inwood, far, 36).waitForExistence(timeout: 5))
+        let leffertsBranch = daytime(lefferts, inwood, 30)
+        revealPlaceElement(leffertsBranch, in: list)
+        leffertsBranch.tap()
+        // Other disclosure headings also contain the terminal name while collapsed.
+        let terminal = list.staticTexts["aGuideStop-BFA26GEN-A047-Saturday-00_072250_A..N54R-A65"]
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5))
+        XCTAssertEqual(terminal.label, lefferts)
+        XCTAssertFalse(list.buttons.matching(NSPredicate(format: "label == %@", lefferts)).firstMatch.exists)
+        leffertsBranch.tap()
+        XCTAssertTrue(terminal.waitForNonExistence(timeout: 5))
+
+        let rockaway = daytime(far, inwood, 37)
+        revealPlaceElement(rockaway, in: list)
+        rockaway.tap()
+        let station = list.buttons.matching(NSPredicate(format: "label == %@", far)).element
+        revealPlaceElement(station, in: list)
+        station.tap()
+        XCTAssertTrue(app.navigationBars[far].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["directionsHere"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLineBrowserOpensStationArrivalsAndDirections() {
         let app = XCUIApplication()
         app.terminate()

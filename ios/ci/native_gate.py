@@ -127,6 +127,8 @@ def focused_plan(inventory, paths, branch=""):
             methods.update(ARRIVALS)
         else:
             broad = True
+    if any(path.startswith("ios/StandClear/Assets.xcassets/AScheduledStops.dataset/") for path in native):
+        methods.add("testScheduledABranchesDistinguishStopsAndOpenFarRockaway")
     if broad:
         methods.update(ALERTS, ARRIVALS, DIRECTIONS,
                        {"testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
