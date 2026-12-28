@@ -141,6 +141,8 @@ def focused_plan(inventory, paths, branch=""):
         methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
     elif methods & (ARRIVALS | DIRECTIONS):
         methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    if "ios/StandClear/PlaceSearchView.swift" in native:
+        methods.add("testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation")
     ui = {"StandClearUITests/StandClearUITests/" + name for name in methods}
     missing = ui.difference(inventory)
     require(not missing, "Missing focused UI cases: " + str(sorted(missing)))
@@ -151,12 +153,10 @@ def focused_plan(inventory, paths, branch=""):
 
 def focused_runner():
     label = os.environ.get("NATIVE_RUNNER")
-    architectures = {"macos-26-intel": ("X64", "x86_64"), "macos-26": ("ARM64", "arm64")}
-    require(label in architectures, "Unsupported focused runner")
-    expected_runner, expected_cpu = architectures[label]
+    require(label == "macos-26", "Focused validation requires standard Apple Silicon")
     advertised = os.environ.get("RUNNER_ARCH")
     host = command(["uname", "-m"])
-    require(advertised == expected_runner and host == expected_cpu,
+    require(advertised == "ARM64" and host == "arm64",
             f"Runner mismatch for {label}: RUNNER_ARCH={advertised}, host={host}")
     return {"label": label, "runner_arch": advertised, "host_cpu": host}
 

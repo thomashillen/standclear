@@ -18,8 +18,7 @@ env:
 jobs:
   unit:
     name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units, selected UI)' || 'Full iOS (build, analyze, all units)' }}
-    # Temporary public Intel fallback for focused PRs only. Keep the receipt tied to this label.
-    runs-on: &native_runner ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: &native_runner macos-26
     env:
       NATIVE_RUNNER: *native_runner
       STAGE: ${{ github.event_name == 'pull_request' && 'focused' || 'unit' }}
