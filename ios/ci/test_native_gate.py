@@ -102,13 +102,19 @@ class FocusedTests(unittest.TestCase):
                  "testSettingsFromMoreStaysVisibleAcrossLayouts",
                  "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground"]
         inventory = self.inventory + [self.prefix + name for name in extra]
-        favorite = self.prefix + "testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation"
+        required = [self.prefix + name for name in (
+            "testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation",
+            "testSavedHomeAndWorkUseSeparateSearchRows", "testExpandedPlaceSearchPreview")]
         paths = ["ios/StandClear/StationBrowser.swift", "ios/StandClearUITests/StandClearUITests.swift"]
-        baseline = gate.focused_plan(inventory + [favorite], paths)
+        baseline = gate.focused_plan(inventory + required, paths)
+        for case in required:
+            with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
+                gate.focused_plan(inventory + [item for item in required if item != case],
+                                  paths + ["ios/StandClear/PlaceSearchView.swift"])
         paths.append("ios/StandClear/PlaceSearchView.swift")
-        plan = gate.focused_plan(inventory + [favorite], paths)
-        self.assertNotIn(favorite, baseline["selected"])
-        self.assertEqual(plan["selected"], sorted(baseline["selected"] + [favorite]))
+        plan = gate.focused_plan(inventory + required, paths)
+        self.assertTrue(set(required).isdisjoint(baseline["selected"]))
+        self.assertEqual(plan["selected"], sorted(baseline["selected"] + required))
         with self.assertRaisesRegex(ValueError, "Missing focused UI cases"):
             gate.focused_plan(inventory, paths)
 
