@@ -69,7 +69,8 @@ struct StationBrowser: View {
     var body: some View {
         Group {
             if search {
-                PlaceSearchView(store: store, recentStations: recentStations, recentPlaces: recentPlaces, savedPlaces: savedPlaces, placeSearchMemory: placeSearchMemory, openPlace: openPlace, openStation: openSearchStation,
+                PlaceSearchView(store: store, favoriteStations: favoriteStations, recentStations: recentStations, recentPlaces: recentPlaces,
+                                savedPlaces: savedPlaces, placeSearchMemory: placeSearchMemory, openPlace: openPlace, openStation: openSearchStation,
                                 query: $query, clearFocus: { searchFocus.wrappedValue = false }, stationRow: searchStationRow)
                     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Address, place or station")
                     .searchFocused(searchFocus)
@@ -235,7 +236,7 @@ struct StationBrowser: View {
         path.append(.station(station.id))
     }
 
-    private func searchStationRow(_ station: Station, recent: Bool) -> some View {
+    private func searchStationRow(_ station: Station, section: SearchStationSection) -> some View {
         let isFavorite = favoriteStations.contains(station.id)
         let favoriteAction = isFavorite ? "Remove from favorites" : "Add to favorites"
         return Button {
@@ -245,7 +246,7 @@ struct StationBrowser: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Show station arrivals and focus the map")
-        .accessibilityIdentifier(recent ? "recentStation-\(station.id)" : "station-\(station.id)")
+        .accessibilityIdentifier("\(section.rawValue)-\(station.id)")
         .contextMenu {
             Button(favoriteAction, systemImage: isFavorite ? "star.slash" : "star") {
                 favoriteStations.toggle(station.id)
