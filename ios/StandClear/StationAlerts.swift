@@ -379,21 +379,42 @@ private struct ServiceAlertSection: View {
                 } else {
                     DisclosureGroup(isExpanded: $expanded) {
                         ForEach(matches) { alert in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(alert.severity == "severe" ? "Severe" : alert.severity == "warning" ? "Warning" : "Information",
-                                      systemImage: alert.severity == "info" ? "info.circle" : "exclamationmark.triangle")
-                                    .font(.subheadline)
-                                AdvisoryText(source: alert.header.isEmpty ? alert.effect.replacingOccurrences(of: "_", with: " ").capitalized : alert.header,
-                                             style: .headline)
-                                AlertWindowLabel(alert: alert, now: now, evidence: evidence)
-                                if !alert.description.isEmpty, alert.description != alert.header {
-                                    AdvisoryText(source: alert.description)
+                            if compact, matches.count > 1 {
+                                DisclosureGroup {
+                                    if !alert.description.isEmpty, alert.description != alert.header {
+                                        AdvisoryText(source: alert.description)
+                                    } else {
+                                        Text("No additional details reported.").foregroundStyle(.secondary)
+                                    }
+                                    AlertWindowLabel(alert: alert, now: now, evidence: evidence)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(alert.severity == "severe" ? "Severe" : alert.severity == "warning" ? "Warning" : "Information")
+                                            .font(.caption.weight(.semibold))
+                                        AdvisoryText(source: alert.header.isEmpty ? alert.effect.replacingOccurrences(of: "_", with: " ").capitalized : alert.header)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                                 }
+                                .accessibilityIdentifier("stationAdvisory-\(alert.id)")
+                            } else {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label(alert.severity == "severe" ? "Severe" : alert.severity == "warning" ? "Warning" : "Information",
+                                          systemImage: alert.severity == "info" ? "info.circle" : "exclamationmark.triangle")
+                                        .font(.subheadline)
+                                    AdvisoryText(source: alert.header.isEmpty ? alert.effect.replacingOccurrences(of: "_", with: " ").capitalized : alert.header,
+                                                 style: .headline)
+                                    AlertWindowLabel(alert: alert, now: now, evidence: evidence)
+                                    if !alert.description.isEmpty, alert.description != alert.header {
+                                        AdvisoryText(source: alert.description)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
                             }
-                            .accessibilityElement(children: .combine)
                         }
                     } label: {
                         ServiceAlertSummaryLabel(summary: ServiceAlertSummary(alerts: matches))
+                            .frame(minHeight: compact ? 44 : nil)
                     }
                     .accessibilityIdentifier(summaryIdentifier)
                 }

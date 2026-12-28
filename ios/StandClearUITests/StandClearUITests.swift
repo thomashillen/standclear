@@ -1360,8 +1360,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 10))
         XCTAssertEqual(list.value as? String, "127")
         let retry = list.buttons["stationRetryArrivals"]
-        let arrival = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-n:127:N"].firstMatch
-        let south = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-1-s:127:S"].firstMatch
+        let arrival = list.buttons["arrivalRow-ui-fixture-1-n:127:N"].firstMatch
+        let south = list.buttons["arrivalRow-ui-fixture-1-s:127:S"].firstMatch
         for _ in 0..<4 {
             if retry.exists && retry.isHittable { break }
             list.swipeUp()
@@ -1384,7 +1384,7 @@ final class StandClearUITests: XCTestCase {
         for prediction in [arrival, south] {
             XCTAssertTrue(prediction.isHittable)
             XCTAssertTrue(list.frame.contains(prediction.frame))
-            XCTAssertTrue(prediction.label.contains("predicted in"), prediction.label)
+            XCTAssertTrue(prediction.label.contains("Predicted in"), prediction.label)
         }
         XCTAssertFalse(retry.exists)
         XCTAssertEqual(list.value as? String, "127")
@@ -2123,6 +2123,26 @@ final class StandClearUITests: XCTestCase {
         compact.lifetime = .keepAlways
         add(compact)
 
+        let first = list.buttons["arrivalRow-cover-4-n-1:419:N"]
+        let second = list.buttons["arrivalRow-cover-4-n-2:419:N"]
+        let firstClock = list.staticTexts["stationArrivalClock-cover-4-n-1:419:N"]
+        let secondClock = list.staticTexts["stationArrivalClock-cover-4-n-2:419:N"]
+        for train in [first, second] {
+            XCTAssertEqual(list.buttons.matching(identifier: train.identifier).count, 1)
+            XCTAssertGreaterThanOrEqual(train.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(train.frame.height, 44)
+            XCTAssertTrue(train.isHittable)
+            train.tap()
+        }
+        XCTAssertTrue(firstClock.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondClock.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(firstClock.label, secondClock.label)
+        first.tap()
+        XCTAssertTrue(firstClock.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(secondClock.exists)
+        second.tap()
+        XCTAssertTrue(secondClock.waitForNonExistence(timeout: 5))
+
         XCUIDevice.shared.orientation = .landscapeLeft
         waitForLayout(in: app, expanded: true, readyControl: "directionsHere")
         XCTAssertEqual(list.value as? String, "419", "Layout adaptation must preserve station identity, not just its display name")
@@ -2270,7 +2290,7 @@ final class StandClearUITests: XCTestCase {
         let arrival = app.buttons["arrivalRow-ui-fixture-4-n:419:N"]
         if !accessibilityText {
             let north = list.descendants(matching: .any)["stationArrivalCover-N"]
-            let firstPrediction = list.descendants(matching: .any)["stationCoverArrival-ui-fixture-4-n:419:N"]
+            let firstPrediction = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
             XCTAssertTrue(north.waitForExistence(timeout: 5))
             XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
             XCTAssertEqual(north.label, "Northbound")
@@ -2307,15 +2327,10 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(arrival.label.contains("Predicted in"))
         XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
         arrival.tap()
-        // SwiftUI can expose DisclosureGroup content with either its explicit
-        // text identifier or the enclosing row identifier. At largest text the
-        // inserted clock can also begin outside the lazy List viewport.
-        let clock = app.staticTexts.matching(NSPredicate(
-            format: "(identifier == %@ OR identifier == %@) AND label BEGINSWITH %@",
-            arrival.identifier, "arrivalClockTime", "Predicted arrival:"
-        )).firstMatch
+        let clock = list.staticTexts["stationArrivalClock-ui-fixture-4-n:419:N"]
         reveal(clock)
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertTrue(clock.label.hasPrefix("Predicted arrival:"))
         let detail = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         detail.name = expanded ? "Expanded station arrival clock disclosure" : accessibilityText ? "Station arrival at largest accessibility text" : "Station arrival clock disclosure"
         detail.lifetime = .keepAlways
@@ -2409,7 +2424,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(south.label.contains("2 more"), "Southbound should return to its four-row preview")
         XCTAssertTrue(unknown.label.localizedCaseInsensitiveContains("direction unavailable"))
         unknown.tap()
-        let clock = list.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", unknown.identifier, "Predicted arrival:")).firstMatch
+        let clock = list.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "stationArrivalClock-busy-unknown:631:?", "Predicted arrival:")).firstMatch
         XCTAssertTrue(clock.waitForExistence(timeout: 5), "The unknown-direction prediction must remain usable after both groups collapse")
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "Unknown direction prediction remains usable after group collapse"
