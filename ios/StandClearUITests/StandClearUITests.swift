@@ -5254,37 +5254,37 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func moreAction(_ action: MoreAction, in app: XCUIApplication,
                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
-        let identified = app.buttons.matching(NSPredicate(format: "identifier == %@", action.rawValue))
         var result: XCUIElement?
         var observation = "no sample"
         let start = ProcessInfo.processInfo.systemUptime
         let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
-            let idCount = identified.count
-            let byID = idCount > 0
-            let matches = byID ? identified : app.buttons.matching(NSPredicate(format: "label == %@", action.label))
-            let count = byID ? idCount : matches.count
-            observation = byID ? "idCount=\(idCount)" : "idCount=0 labelCount=\(count)"
-            guard count == 1 else { return false }
-            let button = matches.element
             do {
-                let sample = try button.snapshot()
-                let identity = byID ? sample.identifier == action.rawValue : sample.label == action.label
+                // Resolve uniqueness and visibility from the same menu presentation.
+                // Serial count, element snapshot and app frame queries can span a transition.
+                let root = try app.snapshot()
+                let buttons = self.snapshotElements(root).filter { $0.elementType == .button }
+                let identified = buttons.filter { $0.identifier == action.rawValue }
+                let byID = !identified.isEmpty
+                let matches = byID ? identified : buttons.filter { $0.label == action.label }
+                observation = "idCount=\(identified.count) matches=\(matches.count)"
+                guard matches.count == 1, let sample = matches.first else { return false }
                 let frame = sample.frame
-                observation += " snapshot=ok enabled=\(sample.isEnabled) identity=\(identity) frame=\(frame)"
-                guard sample.isEnabled, identity, !frame.isEmpty, !frame.isInfinite else { return false }
-                let intersects = frame.intersects(app.frame)
-                observation += " intersects=\(intersects)"
-                guard intersects else { return false }
+                let intersects = frame.intersects(root.frame)
+                observation += " enabled=\(sample.isEnabled) frame=\(frame) intersects=\(intersects)"
+                guard sample.isEnabled, !frame.isEmpty, !frame.isInfinite, intersects else { return false }
+                let predicate = byID ? NSPredicate(format: "identifier == %@", action.rawValue)
+                                     : NSPredicate(format: "label == %@", action.label)
+                let button = app.buttons.matching(predicate).element
                 let hittable = button.isHittable
                 observation += " hittable=\(hittable)"
-                guard hittable else { return false }
+                guard hittable, ProcessInfo.processInfo.systemUptime - start <= 5 else { return false }
+                result = button
+                return true
             } catch {
                 let failure = error as NSError
-                observation += " snapshotError=\(failure.domain)/\(failure.code)"
+                observation = "snapshotError=\(failure.domain)/\(failure.code)"
                 return false
             }
-            result = button
-            return true
         } }
         let wait = XCTNSPredicateExpectation(predicate: ready, object: app)
         let outcome = XCTWaiter.wait(for: [wait], timeout: 5)
