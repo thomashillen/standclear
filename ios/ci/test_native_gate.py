@@ -118,6 +118,19 @@ class FocusedTests(unittest.TestCase):
                 gate.focused_plan([t for t in self.inventory if t != case], paths[:1],
                                   "feat/native-glance-following-train")
 
+    def test_a_schedule_asset_requires_branch_navigation_in_addition_to_fallback(self):
+        case = self.prefix + "testScheduledABranchesDistinguishStopsAndOpenFarRockaway"
+        inventory = self.inventory + [self.prefix + name for name in (
+            "testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+            "testSettingsFromMoreStaysVisibleAcrossLayouts",
+            "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground",
+        )]
+        paths = ["ios/StandClear/Assets.xcassets/AScheduledStops.dataset/examples.json"]
+        baseline = gate.focused_plan(inventory, ["ios/new-file"])["selected"]
+        with self.assertRaisesRegex(ValueError, "Missing focused UI"):
+            gate.focused_plan(inventory, paths)
+        self.assertCountEqual(gate.focused_plan(inventory + [case], paths)["selected"], baseline + [case])
+
     def test_unknown_scope_falls_back_and_missing_cases_fail(self):
         extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
                  "testSettingsFromMoreStaysVisibleAcrossLayouts",

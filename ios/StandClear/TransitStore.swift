@@ -485,6 +485,13 @@ final class TransitStore {
                         ("613", "Hunts Point Av", 40.820948, -73.890549),
                     ])
                 }
+                if ProcessInfo.processInfo.arguments.contains("--ui-test-a-branches") {
+                    // Adjacent legacy stops. The branch guide still comes from the app asset.
+                    lines["A"] = line(id: "A", color: "#0062CF", stops: [
+                        ("H11", "Far Rockaway-Mott Av", 40.603995, -73.755405),
+                        ("H10", "Beach 25 St", 40.600066, -73.761353),
+                    ])
+                }
                 if includeMuseum {
                     lines["4"] = lexingtonFixtureLine()
                     for route in ["N", "W"] {

@@ -1,5 +1,6 @@
 import CoreLocation
 import SwiftUI
+import UIKit
 
 /// Favorites store station identities in save order. Current station data supplies
 /// the names, route badges and arrivals each time Nearby displays them.
@@ -827,7 +828,7 @@ struct LineBrowser<StationDetail: View>: View {
                     LineBrowserRow(line: line)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(TransitRouteIdentity(line.routeId).lineTitle)
-                    .accessibilityValue([line.stops.first?.name, line.stops.last?.name].compactMap(\.self).joined(separator: " to "))
+                    .accessibilityValue(line.routeId == "A" && ALineGuide.bundled != nil ? "Inwood, Lefferts Boulevard or Far Rockaway" : [line.stops.first?.name, line.stops.last?.name].compactMap(\.self).joined(separator: " to "))
                     .accessibilityHint("Browse stations on this route")
                 }
                 .accessibilityIdentifier("line-\(line.routeId)")
@@ -919,10 +920,68 @@ private struct LineBrowserRow: View {
 
     @ViewBuilder private var endpoints: some View {
         if let first = line.stops.first, let last = line.stops.last {
-            Text("\(first.name) – \(last.name)")
+            Text(line.routeId == "A" && ALineGuide.bundled != nil ? "Inwood · Lefferts Blvd or Far Rockaway" : "\(first.name) – \(last.name)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ALineGuide: Decodable, Sendable {
+    struct Example: Decodable, Identifiable, Sendable {
+        let id: String
+        let kind: String
+        let stops: [String]
+    }
+
+    let version: Int
+    let date: String
+    let names: [String: String]
+    let examples: [Example]
+
+    @MainActor static let bundled: ALineGuide? = {
+        guard let asset = NSDataAsset(name: "AScheduledStops"),
+              let guide = try? JSONDecoder().decode(ALineGuide.self, from: asset.data),
+              guide.version == 1, guide.date == "20261226" else { return nil }
+        return guide
+    }()
+}
+
+private struct ALineExamples: View {
+    let guide: ALineGuide
+    let stations: [Station]
+
+    var body: some View {
+        Section {
+            ForEach(guide.examples) { example in
+                DisclosureGroup {
+                    ForEach(example.stops, id: \.self) { id in
+                        if let station = stations.first(where: { $0.stopIDs.contains(id) }) {
+                            NavigationLink(value: LineDestination.station(station.id)) {
+                                Text(guide.names[id] ?? station.stop.name)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                        } else {
+                            Text(guide.names[id] ?? id)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("aGuideStop-\(example.id)-\(id)")
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(guide.names[example.stops.last ?? ""] ?? "").font(.headline)
+                        Text("\(example.kind) from \(guide.names[example.stops.first ?? ""] ?? "") · \(example.stops.count) stops")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+            }
+        } header: {
+            Text("A branches · Dec 26, 2026 schedule · Not live")
+        } footer: {
+            Text("MTA schedule examples for Saturday, Dec 26, 2026. Other patterns run. Check live service before boarding. Stops without links have no station page here.")
         }
     }
 }
@@ -964,6 +1023,9 @@ private struct LineStations: View {
                     #endif
                     alertsRetry += 1
                 }
+                if line.routeId == "A", let guide = ALineGuide.bundled {
+                    ALineExamples(guide: guide, stations: store.stations)
+                }
                 Section {
                     ForEach(line.stops) { stop in
                         if let station = store.stations.first(where: { $0.stopIDs.contains(stop.id) }) {
@@ -977,7 +1039,7 @@ private struct LineStations: View {
                         }
                     }
                 } header: {
-                    Text("Regular station pattern")
+                    Text(line.routeId == "A" && ALineGuide.bundled != nil ? "Map stop list" : "Regular station pattern")
                 } footer: {
                     Text("Service may change. Open a station for reported arrivals.")
                 }
