@@ -261,7 +261,7 @@ struct PlacePreview: View {
     let store: TransitStore
     let location: LocationStore
     let session: PlacePreviewSession
-    let onMapChange: (PlaceMapRoute?) -> Void
+    let onMapChange: (PlaceMapRoute?, String?) -> Void
     var onEditingEndpointChanged: (Bool) -> Void = { _ in }
     var onDestinationChange: (PlaceResult) -> Void = { _ in }
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -378,9 +378,10 @@ struct PlacePreview: View {
             Section {
                 Button { editingOrigin = true } label: {
                     LabeledContent("From", value: originName)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .accessibilityIdentifier("placeOriginPicker")
                 Button { editingDestination = true } label: {
                     LabeledContent("To") {
@@ -392,10 +393,11 @@ struct PlacePreview: View {
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .accessibilityElement(children: .combine)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .accessibilityIdentifier("placeDestinationPicker")
             }
             .listRowBackground(expandedPanel ? Color.clear : nil)
@@ -465,7 +467,7 @@ struct PlacePreview: View {
             }
             if preview?.request != new || !new.active {
                 preview = nil
-                onMapChange(nil)
+                onMapChange(nil, nil)
             }
         }
         .onChange(of: session.selectedOptionID) { _, _ in
@@ -490,11 +492,12 @@ struct PlacePreview: View {
 
     private func publishMap(_ result: Preview) {
         guard request == result.request, result.request.active else { return }
-        guard let option = selected(in: result) else { onMapChange(nil); return }
+        guard let option = selected(in: result) else { onMapChange(nil, nil); return }
         let r = option.route
         onMapChange(PlaceMapRoute(place: place, plan: r.trip, boarding: r.ride?.boarding,
                                   alighting: r.ride?.alighting, start: result.request.start ?? r.start,
-                                  access: option.access.connection, egress: option.egress.connection, optionID: option.id))
+                                  access: option.access.connection, egress: option.egress.connection, optionID: option.id),
+                    option.estimate.map { $0.totalSeconds < 60 ? "Under 1 min" : "About \(minutes($0.totalSeconds))" })
     }
 
     private func publish(_ result: Preview) {
@@ -773,6 +776,7 @@ struct PlacePreview: View {
                         Text("\(leg.stopCount) stops").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    .listRowSeparator(.hidden, edges: .bottom)
                     .accessibilityIdentifier("placeTripLeg-\(leg.id)")
                     TimelineView(.periodic(from: .now, by: 5)) { _ in
                         // A new feed can redraw the card between scheduled ticks.

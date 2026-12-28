@@ -83,6 +83,20 @@ class FocusedTests(unittest.TestCase):
             gate.validate_receipt(dict(alerts, schema=1, complete=True, stage="focused",
                                        inventory=sorted(self.inventory), identity=IDENTITY, xcodebuild_exit=0), IDENTITY)
 
+    def test_route_panel_requires_done_and_collapse_cases(self):
+        paths = ["ios/StandClear/MapShell.swift", "ios/StandClear/PlacePreview.swift"]
+        cases = [self.prefix + name for name in (
+            "testDoneClearsActivePlaceRouteInOneTap", "testPlaceRouteCanCollapseRestoreAndClear",
+            "testPlaceRouteCollapseAtLargestText", "testStationRouteCanRestoreStepsAfterShowingMap")]
+        inventory = self.inventory + cases + [self.prefix + name for name in (
+            "testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
+            "testSettingsFromMoreStaysVisibleAcrossLayouts",
+            "testTemporalTrainMovesRelativeToReferenceAndResumesAfterBackground")]
+        baseline = gate.focused_plan(inventory, paths[:1])["selected"]
+        self.assertCountEqual(gate.focused_plan(inventory, paths)["selected"], baseline + cases)
+        with self.assertRaisesRegex(ValueError, "Missing focused UI"):
+            gate.focused_plan([t for t in inventory if t != cases[0]], paths)
+
     def test_search_adds_favorite_without_replacing_broad_coverage(self):
         extra = ["testLineBrowserRowsRemainReadableAtLargestTextAcrossLayouts",
                  "testSettingsFromMoreStaysVisibleAcrossLayouts",

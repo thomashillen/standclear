@@ -622,6 +622,42 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testDoneClearsActivePlaceRouteInOneTap() {
+        let app = launchForMoreMenu(arguments: ["--ui-test-route-geometry"])
+        app.buttons["searchButton"].tap()
+        let field = app.searchFields[unifiedSearchPrompt]
+        guard focusSearchField(field, in: app) else { return }
+        field.typeText("Madison\n")
+        let result = app.buttons["placeResult-fixture-550-madison"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10)); result.tap()
+        let origin = app.buttons["placeOriginPicker"]
+        XCTAssertTrue(origin.waitForExistence(timeout: 10)); origin.tap()
+        let picker = app.searchFields[unifiedSearchPrompt]
+        guard focusSearchField(picker, in: app) else { return }
+        picker.typeText("Wall\n")
+        let station = app.buttons["stationChoice-419"]
+        revealPlaceElement(station, in: app.collectionViews.firstMatch); station.tap()
+        let map = nativeMap(in: app)
+        expectation(for: NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value ENDSWITH %@",
+                                     "550 Madison Avenue", "Wall St", "[trip lines]"), evaluatedWith: map)
+        waitForExpectations(timeout: 15)
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+
+        XCTAssertTrue(waitForCompactMoreAfterDone(in: app))
+        expectation(for: NSPredicate(format: "exists == true AND value == %@", "[no trip lines]"), evaluatedWith: map)
+        waitForExpectations(timeout: 5)
+        XCTAssertFalse(origin.exists)
+        for id in ["collapseRoutePanel", "restoreRoutePanel", "clearMapRoute"] {
+            XCTAssertFalse(app.buttons[id].exists, id)
+        }
+        for id in ["searchButton", "nearbyButton", "moreButton"] {
+            XCTAssertTrue(app.buttons[id].isHittable, id)
+        }
+    }
+
+    @MainActor
     func testPlaceRouteCanCollapseRestoreAndClear() {
         checkPlaceRouteCollapse(accessibilityText: false)
     }
