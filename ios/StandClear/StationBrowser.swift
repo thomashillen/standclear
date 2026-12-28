@@ -398,7 +398,9 @@ struct StationArrivals: View {
             let fresh = !store.feedError && store.snapshot?.isFresh(at: now) == true
             let groups = fresh ? StationArrivalGroup.groups(Transit.arrivals(for: station, snapshot: store.snapshot, now: now)) : []
             let caveat = (station.scheduleNote(at: now).map { $0 + ". " } ?? "")
-                + (station.catalogOnly ? "Subway routing unavailable for this station. " : "Routing covers representative trips only. ")
+                + (station.catalogOnly && station.id == "A65"
+                    ? "Mapped subway routing unavailable for this station. Directions may show direct scheduled A examples only. "
+                    : station.catalogOnly ? "Subway routing unavailable for this station. " : "Routing covers representative trips only. ")
                 + "MTA predictions may change. Missing predictions do not mean no service. Partial upstream outages may omit routes."
             List {
                 // Keep disclosure identity stable as predictions expire or recover.

@@ -190,6 +190,50 @@ final class TripPlannerTests: XCTestCase {
         XCTAssertEqual(TripPlanner.nextDeparture(for: leg, stations: stations, snapshot: snapshot, now: now, feedUnavailable: false)?.tripId, "valid")
     }
 
+    func testScheduledLeffertsRequiresOneCompleteDirectionalPattern() throws {
+        let ids = "A38 A40 A41 A42 A46 A48 A51 A55 A57 A59 A60 A61 A63 A64 A65".split(separator: " ").map(String.init)
+        let window = try XCTUnwrap(ScheduleWindow(start: "20261101", end: "20270515"))
+        let stations = (ids + ["H03", "H11"]).map { id in
+            Station(id: id == "A38" ? "229" : id, stop: stop(id, 40.7),
+                    stopIDs: id == "A38" ? ["229", "418", "A38", "M22"] : [id], routes: ["A"],
+                    catalogOnly: ["A63", "A64", "A65"].contains(id), scheduledDays: ["A": 127], scheduleWindow: window)
+        }
+        let fulton = try station("A38", in: stations)
+        let lefferts = try station("A65", in: stations)
+        let ride = try XCTUnwrap(TripPlanner.Network.scheduledRide(from: fulton, to: lefferts, stations: stations, at: now))
+        XCTAssertEqual(ride.stops, ids)
+        XCTAssertEqual(ride.pattern, "A..S57R")
+        XCTAssertEqual(ride.leg.boardComplexId, "229")
+        XCTAssertEqual(ride.leg.boardStopId, "A38")
+        XCTAssertEqual(ride.leg.direction, "S")
+        XCTAssertEqual(ride.leg.rideInstruction(to: ride.headsign), "Ride to Ozone Park-Lefferts Blvd · 14 stops")
+        let back = try XCTUnwrap(TripPlanner.Network.scheduledRide(from: lefferts, to: fulton, stations: stations, at: now))
+        XCTAssertEqual(back.stops, Array(ids.reversed()))
+        XCTAssertEqual(back.pattern, "A..N54R")
+        XCTAssertEqual(back.leg.direction, "N")
+        XCTAssertEqual(back.headsign, "Inwood-207 St")
+        for id in ["H03", "H11"] {
+            let other = try station(id, in: stations)
+            XCTAssertNil(TripPlanner.Network.scheduledRide(from: other, to: lefferts, stations: stations, at: now))
+            XCTAssertNil(TripPlanner.Network.scheduledRide(from: lefferts, to: other, stations: stations, at: now))
+        }
+        XCTAssertNil(TripPlanner.Network.scheduledRide(from: fulton, to: lefferts,
+                                                       stations: stations.filter { $0.id != "A64" }, at: now))
+        XCTAssertNil(TripPlanner.Network.scheduledRide(from: fulton, to: lefferts, stations: stations, at: .distantFuture))
+        let far = arrival("far", route: "A", stop: "A38", direction: "S", seconds: 60)
+        let board = arrival("local", route: "A", stop: "A38", direction: "S", seconds: 120)
+        let call = arrival("local", route: "A", stop: "A65", direction: "S", seconds: 1800)
+        func departure(_ calls: [Arrival]) -> String? {
+            let snapshot = Snapshot(generatedAt: now.timeIntervalSince1970 * 1000, trains: [], arrivals: calls)
+            return TripPlanner.nextDeparture(for: ride.leg, stations: stations, snapshot: snapshot, now: now,
+                                            feedUnavailable: false)?.tripId
+        }
+        XCTAssertNil(departure([]))
+        XCTAssertNil(departure([far, board]))
+        XCTAssertEqual(departure([far, board, call]), "local")
+        XCTAssertNil(TripPlanner.Network.scheduledRide(from: fulton, to: fulton, stations: stations, at: now))
+    }
+
     func testBoardingPredictionRequiresSameTripAtPlannedDownstreamStop() throws {
         let boardingStop = stop("A38S", 40.71), alightingStop = stop("H03S", 40.66)
         let boarding = Station(id: "fulton", stop: boardingStop, stopIDs: [boardingStop.id], routes: ["A"])
