@@ -553,11 +553,12 @@ private struct StationArrivalCover: View {
     @State private var details: Set<String> = []
 
     private func card(_ group: StationArrivalGroup) -> some View {
+        let heading = group.platformHeading(in: store.lines)
         let open = expanded.contains(group.direction)
         let visible = group.visible(expanded: open)
         let counts = Dictionary(grouping: visible.compactMap { $0.countdown(at: now) }, by: { $0 }).mapValues { $0.count }
         return VStack(alignment: .leading, spacing: 2) {
-            Text(group.direction.title)
+            Text(heading)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("stationArrivalCover-\(group.direction.rawValue)")
@@ -569,7 +570,7 @@ private struct StationArrivalCover: View {
                 let previous = index > 0 ? visible[index - 1] : nil
                 let repeated = previous.map { NearbyArrivalGroup.groups([$0, arrival]).count == 1 } ?? false
                 let tied = arrival.countdown(at: now).map { counts[$0, default: 0] > 1 } ?? false
-                departure(arrival, repeated: repeated, tied: tied)
+                departure(arrival, heading: heading, repeated: repeated, tied: tied)
             }
             if group.overflowCount > 0 {
                 let title = open ? "Show less" : "Show all (\(group.overflowCount) more)"
@@ -579,7 +580,7 @@ private struct StationArrivalCover: View {
                     Text(title).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("\(title), \(group.direction.title)")
+                .accessibilityLabel("\(title), \(heading)")
                 .accessibilityIdentifier("stationArrivalToggle-\(group.direction.rawValue)")
             }
         }
@@ -590,14 +591,25 @@ private struct StationArrivalCover: View {
         .accessibilityIdentifier("stationArrivalHeader-\(group.direction.rawValue)")
     }
 
-    private func departure(_ arrival: Arrival, repeated: Bool, tied: Bool) -> some View {
+    private func departure(_ arrival: Arrival, heading: String, repeated: Bool, tied: Bool) -> some View {
         let service = TransitRouteIdentity(arrival.routeId)
-        let destination = arrival.destinationName(in: store.lines).map { "To \($0)" } ?? "Destination unavailable"
+        let name = arrival.destinationName(in: store.lines)
+        let destination = name.map { "To \($0)" } ?? "Destination unavailable"
         let minutes = arrival.countdown(at: now) ?? "Prediction elapsed"
         let clock = Date(timeIntervalSince1970: arrival.eta).formatted(date: .omitted, time: .standard)
         let open = details.contains(arrival.id)
         let prediction = arrival.countdown(at: now).map { "Predicted in \($0)" } ?? "Prediction elapsed"
-        let label = "\(service.spokenName), \(arrival.directionLabel), \(destination), \(prediction), \(clock)"
+        let context = arrival.contextualPlatformTitle
+        let wording: String
+        if ArrivalDirection(arrival.direction) == .unknown {
+            wording = "\(arrival.directionLabel), \(destination)"
+        } else if let context, arrival.routeId == "4" || name == nil {
+            wording = "\(context), \(destination)"
+        } else {
+            wording = destination
+        }
+        let label = "\(service.spokenName), \(wording), \(prediction), \(clock)"
+        let sharedDestination = name.map { heading == "Toward \($0)" } ?? false
         return VStack(alignment: .trailing, spacing: 0) {
             Button {
                 details.formSymmetricDifference([arrival.id])
@@ -615,8 +627,12 @@ private struct StationArrivalCover: View {
                         HStack(spacing: 6) {
                             RouteBadge(routeID: arrival.routeId,
                                        color: store.lines.first { $0.routeId == service.baseID }?.color ?? "808080")
-                            Text(service.isExpress ? "\(destination) · Express" : destination)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if !sharedDestination {
+                                Text(service.isExpress ? "\(destination) · Express" : destination)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } else if service.isExpress {
+                                Text("Express")
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

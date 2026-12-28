@@ -478,6 +478,43 @@ final class TransitModelsTests: XCTestCase {
         XCTAssertNil(arrival("trip", stopID: "635", secondsFromNow: 60, destination: "unknown").destinationName(in: lines))
     }
 
+    func testContextualPlatformTitlesRequireMatchingReportedService() {
+        func sample(_ route: String, _ stop: String, _ direction: String, _ destination: String?) -> Arrival {
+            Arrival(routeId: route, stopId: stop, direction: direction, eta: 100, tripId: "fixture",
+                    destStopId: destination)
+        }
+        let west = sample("L", "L03", "N", "L01")
+        XCTAssertEqual(west.contextualPlatformTitle, "Toward 8 Av")
+        XCTAssertEqual(sample("L", "L03", "S", "L29").contextualPlatformTitle, "Toward Canarsie")
+        XCTAssertEqual(sample("4", "235", "N", "401").contextualPlatformTitle, "Manhattan-bound")
+        XCTAssertEqual(sample("4", "631", "N", "401").contextualPlatformTitle, "Bronx-bound")
+        let uncertain = sample("L", "L03", "N", nil)
+        for arrival in [uncertain, sample("L", "L03", "?", "L01"), sample("L", "L03", "S", "L01"),
+                        sample("L", "L01", "N", "L01"), sample("L", "631", "N", "L01"),
+                        sample("L", "L03", "S", "L17"), sample("4", "414", "N", "401"),
+                        sample("4", "235", "N", "420"), sample("4", "631", "S", "401")] {
+            XCTAssertNil(arrival.contextualPlatformTitle)
+        }
+        let group = StationArrivalGroup(direction: .north, arrivals: [west])
+        XCTAssertEqual(group.contextualPlatformTitle, west.contextualPlatformTitle)
+        XCTAssertEqual(group.platformHeading(in: []), "Toward 8 Av")
+        let short = sample("4", "419", "N", "629")
+        let lines = [line(route: "4", stops: [stop("629", name: "59 St")])]
+        XCTAssertEqual(StationArrivalGroup(direction: .north, arrivals: [short]).platformHeading(in: lines), "Toward 59 St")
+        let mixed = StationArrivalGroup(direction: .north, arrivals: [short, sample("4", "419", "N", "401")])
+        XCTAssertEqual(mixed.platformHeading(in: lines), "Arrivals")
+        XCTAssertEqual(group.id, .north)
+        XCTAssertEqual(west.directionLabel, "Northbound")
+        let preview = Array(repeating: west, count: 4)
+        XCTAssertNil(StationArrivalGroup(direction: .north, arrivals: preview + [uncertain]).contextualPlatformTitle)
+        XCTAssertNil(StationArrivalGroup(direction: .south, arrivals: []).contextualPlatformTitle)
+        for pair in [[sample("A", "A61", "S", "A65"), sample("A", "A61", "S", "H11")],
+                     [sample("7", "701", "S", "726"), sample("7X", "701", "S", "726")]] {
+            XCTAssertNil(StationArrivalGroup(direction: .south, arrivals: pair).contextualPlatformTitle)
+            XCTAssertTrue(pair.allSatisfy { $0.contextualPlatformTitle == nil })
+        }
+    }
+
     func testUnknownDirectionIsNotInventedAsSouthbound() {
         XCTAssertEqual(arrival("trip", stopID: "635", secondsFromNow: 60).directionLabel, "Northbound")
         XCTAssertEqual(arrival("trip", stopID: "635", secondsFromNow: 60, direction: "S").directionLabel, "Southbound")

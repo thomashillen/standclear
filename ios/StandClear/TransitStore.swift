@@ -402,6 +402,7 @@ final class TransitStore {
 
         @MainActor static func data(for path: String, now: Date, alertRetryID: UUID? = nil) throws -> Data {
             let includeExpress = ProcessInfo.processInfo.arguments.contains("--ui-test-express-arrivals")
+            let platforms = ProcessInfo.processInfo.arguments.contains("--ui-test-platforms")
             let includeL = ProcessInfo.processInfo.arguments.contains("--ui-test-l-ride")
             let includeOperational = ProcessInfo.processInfo.arguments.contains("--ui-test-operational-direction")
             let includeMuseum = ProcessInfo.processInfo.arguments.contains("--ui-test-noguchi")
@@ -465,6 +466,20 @@ final class TransitStore {
                         ("L05", "3 Av", 40.732849, -73.986122),
                         ("L03", "14 St-Union Sq", 40.734789, -73.99073),
                         ("L02", "6 Av", 40.737335, -73.996786),
+                        ("L01", "8 Av", 40.739777, -74.002578),
+                    ])
+                }
+                if platforms {
+                    lines["4"] = line(id: "4", color: "#009952", stops: [
+                        ("401", "Woodlawn", 40.886037, -73.878751),
+                        ("629", "59 St", 40.762526, -73.967967),
+                        ("631", "Grand Central-42 St", 40.751776, -73.976848),
+                        ("419", "Wall St", 40.707557, -74.011862),
+                        ("235", "Atlantic Av-Barclays Ctr", 40.684359, -73.977666),
+                    ])
+                    lines["L"] = line(id: "L", color: "#A7A9AC", stops: [
+                        ("L29", "Canarsie-Rockaway Pkwy", 40.646654, -73.90185),
+                        ("L05", "3 Av", 40.732849, -73.986122),
                         ("L01", "8 Av", 40.739777, -74.002578),
                     ])
                 }
@@ -627,6 +642,14 @@ final class TransitStore {
                     arrival(id: "ui-fixture-4-n", route: "4", stop: "419", direction: "N", destination: "629", eta: timestamp + 180),
                     arrival(id: "ui-fixture-4-s", route: "4", stop: "629", direction: "S", destination: "419", eta: timestamp + 240),
                 ]
+                if platforms {
+                    for stop in ["235", "631", "419"] {
+                        arrivals.append(arrival(id: "woodlawn-\(stop)", route: "4", stop: stop, direction: "N",
+                                                destination: "401", eta: timestamp + 300))
+                    }
+                    arrivals.append(arrival(id: "west", route: "L", stop: "L05", direction: "N", destination: "L01", eta: timestamp + 180))
+                    arrivals.append(arrival(id: "east", route: "L", stop: "L05", direction: "S", destination: "L29", eta: timestamp + 240))
+                }
                 if timesSquare {
                     arrivals.append(arrival(id: "fixture-n-s", route: "N", stop: "R16", direction: "S", destination: "R17", eta: timestamp + 420))
                 }

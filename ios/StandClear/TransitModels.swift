@@ -170,11 +170,63 @@ enum ArrivalDirection: String, CaseIterable {
     }
 }
 
+/// Optional platform wording only. Keep the reported destination and service
+/// on each row. These MTA 20261028 patterns cannot confirm live stopping order.
+extension Arrival {
+    var contextualPlatformTitle: String? {
+        switch (routeId, direction, destStopId) {
+        case ("L", "N", "L01") where stopId != "L01" && Self.lStops.contains(stopId):
+            return "Toward 8 Av"
+        case ("L", "S", "L29") where stopId != "L29" && Self.lStops.contains(stopId):
+            return "Toward Canarsie"
+        case ("4", "N", "401"):
+            if Self.brooklynFour.contains(stopId) { return "Manhattan-bound" }
+            if Self.manhattanFour.contains(stopId) { return "Bronx-bound" }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    // L..N21R / L..S21R and the two relevant segments of 4..N13R.
+    private static let lStops: Set<String> = [
+        "L01", "L02", "L03", "L05", "L06", "L08", "L10", "L11", "L12", "L13", "L14", "L15",
+        "L16", "L17", "L19", "L20", "L21", "L22", "L24", "L25", "L26", "L27", "L28", "L29"
+    ]
+    private static let brooklynFour: Set<String> = [
+        "257", "256", "255", "254", "253", "252", "251", "250", "249", "248", "239", "238",
+        "237", "236", "235", "234", "423"
+    ]
+    private static let manhattanFour: Set<String> = [
+        "420", "419", "418", "640", "639", "638", "637", "636", "635", "634", "633", "632",
+        "631", "630", "629", "628", "627", "626", "625", "624", "623", "622", "621"
+    ]
+}
+
 struct StationArrivalGroup: Identifiable {
     let direction: ArrivalDirection
     let arrivals: [Arrival]
     var id: ArrivalDirection {
         direction
+    }
+
+    /// Use the entire group, including predictions hidden by the compact preview.
+    var contextualPlatformTitle: String? {
+        guard let first = arrivals.first, let title = first.contextualPlatformTitle,
+              arrivals.allSatisfy({ $0.stopId == first.stopId && $0.direction == direction.rawValue &&
+                      $0.contextualPlatformTitle == title }) else { return nil }
+        return title
+    }
+
+    func platformHeading(in lines: [SubwayLine]) -> String {
+        guard direction != .unknown else { return direction.title }
+        if let title = contextualPlatformTitle { return title }
+        guard let first = arrivals.first else { return "No predictions" }
+        guard let id = first.destStopId, id != first.stopId,
+              let name = first.destinationName(in: lines),
+              arrivals.allSatisfy({ $0.routeId == first.routeId && $0.stopId == first.stopId &&
+                      $0.destStopId == id && $0.direction == direction.rawValue }) else { return "Arrivals" }
+        return "Toward \(name)"
     }
 
     private static let previewCount = 4
