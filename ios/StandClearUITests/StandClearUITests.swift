@@ -2596,6 +2596,69 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testSavedHomeAndWorkUseSeparateSearchRows() {
+        let arguments = ["--ui-test-saved-pair", "-UIUserInterfaceStyle", "Dark",
+                         "-favoriteStationIDs", "(\"419\")"]
+        let app = launchForMoreMenu(arguments: arguments)
+        app.buttons["searchButton"].tap()
+        let list = app.collectionViews["stationList"]
+        let home = list.buttons["savedPlace-Home"]
+        let work = list.buttons["savedPlace-Work"]
+        let favorite = list.buttons["searchFavoriteStation-419"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 10))
+        let pane = list.frame.intersection(app.windows.firstMatch.frame)
+        for (button, anchor, destination) in [(home, "Home", "New York Public Library Main Branch"),
+                                               (work, "Work", "Wall St")] {
+            let menu = list.buttons["Manage " + anchor]
+            XCTAssertTrue(button.label.contains(anchor))
+            XCTAssertTrue(button.label.contains(destination))
+            for target in [button, menu] {
+                XCTAssertTrue(target.isHittable)
+                XCTAssertTrue(pane.contains(target.frame))
+                XCTAssertGreaterThanOrEqual(target.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(target.frame.height, 44)
+                XCTAssertLessThan(target.frame.height, pane.height / 3)
+            }
+            XCTAssertLessThanOrEqual(button.frame.maxX, menu.frame.minX)
+        }
+        XCTAssertTrue(work.label.contains("Routes: 4"))
+        let homeHeight = home.frame.height
+        XCTAssertLessThanOrEqual(home.frame.maxY, work.frame.minY)
+        XCTAssertLessThanOrEqual(work.frame.maxY, favorite.frame.minY)
+        XCTAssertTrue(favorite.isHittable)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Search with Home, Work and favorite station"
+        capture.lifetime = .keepAlways
+        add(capture)
+
+        list.buttons["Manage Home"].tap()
+        XCTAssertTrue(app.buttons["Remove Home"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Remove Work"].exists)
+        app.buttons["Remove Home"].tap()
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(work.isHittable)
+        work.tap()
+        let arrivals = app.collectionViews["stationArrivalsList"]
+        XCTAssertTrue(arrivals.waitForExistence(timeout: 10))
+        XCTAssertEqual(arrivals.value as? String, "419")
+
+        app.terminate()
+        let large = launchForMoreMenu(accessibilityText: true, arguments: arguments)
+        large.buttons["searchButton"].tap()
+        let largeHome = large.buttons["savedPlace-Home"]
+        XCTAssertTrue(largeHome.waitForExistence(timeout: 10))
+        XCTAssertTrue(largeHome.label.contains("New York Public Library Main Branch"))
+        XCTAssertTrue(largeHome.isHittable)
+        XCTAssertGreaterThan(largeHome.frame.height, homeHeight)
+        let largeCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        largeCapture.name = "Saved destinations at largest accessibility text"
+        largeCapture.lifetime = .keepAlways
+        add(largeCapture)
+        largeHome.tap()
+        XCTAssertTrue(large.buttons["placeOriginPicker"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testFavoriteStationPersistsAndOpensFromNearbyWithoutLocation() {
         let app = launchForMoreMenu(arguments: ["--ui-test-duplicate-station-names"])
         app.buttons["searchButton"].tap()
@@ -5111,23 +5174,43 @@ final class StandClearUITests: XCTestCase {
     private func moreAction(_ action: MoreAction, in app: XCUIApplication,
                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
         let identified = app.buttons.matching(NSPredicate(format: "identifier == %@", action.rawValue))
-        let labeled = app.buttons.matching(NSPredicate(format: "label == %@", action.label))
         var result: XCUIElement?
+        var observation = "no sample"
+        let start = ProcessInfo.processInfo.systemUptime
         let ready = NSPredicate { _, _ in MainActor.assumeIsolated {
-            let byID = identified.count > 0
-            let matches = byID ? identified : labeled
-            guard matches.count == 1 else { return false }
+            let idCount = identified.count
+            let byID = idCount > 0
+            let matches = byID ? identified : app.buttons.matching(NSPredicate(format: "label == %@", action.label))
+            let count = byID ? idCount : matches.count
+            observation = byID ? "idCount=\(idCount)" : "idCount=0 labelCount=\(count)"
+            guard count == 1 else { return false }
             let button = matches.element
-            guard let sample = try? button.snapshot(), sample.isEnabled,
-                  (byID ? sample.identifier == action.rawValue : sample.label == action.label),
-                  !sample.frame.isEmpty, !sample.frame.isInfinite,
-                  sample.frame.intersects(app.frame), button.isHittable else { return false }
+            do {
+                let sample = try button.snapshot()
+                let identity = byID ? sample.identifier == action.rawValue : sample.label == action.label
+                let frame = sample.frame
+                observation += " snapshot=ok enabled=\(sample.isEnabled) identity=\(identity) frame=\(frame)"
+                guard sample.isEnabled, identity, !frame.isEmpty, !frame.isInfinite else { return false }
+                let intersects = frame.intersects(app.frame)
+                observation += " intersects=\(intersects)"
+                guard intersects else { return false }
+                let hittable = button.isHittable
+                observation += " hittable=\(hittable)"
+                guard hittable else { return false }
+            } catch {
+                let failure = error as NSError
+                observation += " snapshotError=\(failure.domain)/\(failure.code)"
+                return false
+            }
             result = button
             return true
         } }
         let wait = XCTNSPredicateExpectation(predicate: ready, object: app)
-        guard XCTWaiter.wait(for: [wait], timeout: 5) == .completed, let result else {
-            XCTFail("Expected one visible, enabled, hittable More action: \(action.rawValue)", file: file, line: line)
+        let outcome = XCTWaiter.wait(for: [wait], timeout: 5)
+        guard outcome == .completed, let result else {
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            XCTFail("Expected one visible, enabled, hittable More action: \(action.rawValue) "
+                    + "wait=\(outcome) elapsed=\(elapsed)s last=\(observation)", file: file, line: line)
             return nil
         }
         return result
