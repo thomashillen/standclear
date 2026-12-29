@@ -197,10 +197,12 @@ def focused_plan(inventory, paths, branch=""):
 
 def focused_runner():
     label = os.environ.get("NATIVE_RUNNER")
-    require(label == "macos-26", "Focused validation requires standard Apple Silicon")
+    architectures = {"macos-26-intel": ("X64", "x86_64"), "macos-26": ("ARM64", "arm64")}
+    require(label in architectures, "Unsupported focused runner")
+    expected_runner, expected_cpu = architectures[label]
     advertised = os.environ.get("RUNNER_ARCH")
     host = command(["uname", "-m"])
-    require(advertised == "ARM64" and host == "arm64",
+    require(advertised == expected_runner and host == expected_cpu,
             f"Runner mismatch for {label}: RUNNER_ARCH={advertised}, host={host}")
     return {"label": label, "runner_arch": advertised, "host_cpu": host}
 

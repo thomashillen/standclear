@@ -18,7 +18,8 @@ env:
 jobs:
   unit:
     name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units, selected UI)' || 'Full iOS (build, analyze, all units)' }}
-    runs-on: &native_runner macos-26
+    # Temporary capacity fallback for #392 only. All other runs stay on Apple Silicon.
+    runs-on: &native_runner ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 392 && 'macos-26-intel' || 'macos-26' }}
     env:
       NATIVE_RUNNER: *native_runner
       STAGE: ${{ github.event_name == 'pull_request' && 'focused' || 'unit' }}
