@@ -226,7 +226,7 @@ struct StationBrowser: View {
     }
 
     private func stationDetails(_ station: Station) -> some View {
-        StationArrivals(station: station, store: store, favoriteStations: favoriteStations, savedPlaces: savedPlaces, directionsSelection: $directionsSelection,
+        StationArrivals(station: station, store: store, location: location, favoriteStations: favoriteStations, savedPlaces: savedPlaces, directionsSelection: $directionsSelection,
                         onDirectionsHere: onDirectionsHere, onSelectTrip: onSelectTrip, onShowTripMap: onShowTripMap, initialTrip: initialTrip, restoreDirections: restoreDirections,
                         onDirectionsVisibilityChanged: onDirectionsVisibilityChanged, onItineraryVisibilityChanged: onItineraryVisibilityChanged)
     }
@@ -346,6 +346,7 @@ struct StationBrowser: View {
 struct StationArrivals: View {
     let station: Station
     let store: TransitStore
+    let location: LocationStore
     let favoriteStations: FavoriteStations
     let savedPlaces: SavedPlaces
     @Binding var directionsSelection: DirectionsSelection
@@ -508,7 +509,7 @@ struct StationArrivals: View {
         .navigationBarTitleDisplayMode(.inline)
         .containerBackground(.clear, for: .navigation)
         .navigationDestination(isPresented: $showingDirections) {
-            DirectionsView(store: store, selection: $directionsSelection,
+            DirectionsView(store: store, location: location, favorites: favoriteStations, selection: $directionsSelection,
                            onSelect: onSelectTrip, onShowMap: onShowTripMap, initialPlan: initialTrip, onItineraryVisibilityChanged: onItineraryVisibilityChanged)
                 .modifier(ExpandedTransitToolbarModifier())
         }

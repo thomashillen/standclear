@@ -46,21 +46,23 @@ class FocusedTests(unittest.TestCase):
     def test_focused_runner_matches_result_and_full_requires_arm(self):
         _, summary = results(INVENTORY)
         device = summary["devicesAndConfigurations"][0]["device"]
-        with patch.dict(gate.os.environ, NATIVE_RUNNER="macos-26", RUNNER_ARCH="ARM64"), patch.object(
-                gate, "command", return_value="arm64") as command:
-            runner = gate.focused_runner()
-            command.assert_called_once_with(["uname", "-m"])
-        self.assertEqual(runner, {"label": "macos-26", "runner_arch": "ARM64", "host_cpu": "arm64"})
-        gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
-        device["architecture"] = "x86_64"
-        with self.assertRaises(ValueError):
+        for label, arch, cpu in (("macos-26-intel", "X64", "x86_64"), ("macos-26", "ARM64", "arm64")):
+            with patch.dict(gate.os.environ, NATIVE_RUNNER=label, RUNNER_ARCH=arch), patch.object(
+                    gate, "command", return_value=cpu) as command:
+                runner = gate.focused_runner()
+                command.assert_called_once_with(["uname", "-m"])
+            self.assertEqual(runner, {"label": label, "runner_arch": arch, "host_cpu": cpu})
+            device["architecture"] = cpu
             gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
-        with self.assertRaises(ValueError):
-            gate.validate_device(summary, SIMULATOR)
+            if cpu == "x86_64":
+                with self.assertRaises(ValueError):
+                    gate.validate_device(summary, SIMULATOR)
+            device["architecture"] = "arm64" if cpu == "x86_64" else "x86_64"
+            with self.assertRaises(ValueError):
+                gate.validate_device(summary, SIMULATOR, runner["host_cpu"])
 
     def test_runner_label_advertisement_and_host_must_agree(self):
-        for label, arch, cpu in (("macos-26-intel", "X64", "x86_64"),
-                                 ("macos-26-intel", "ARM64", "arm64"),
+        for label, arch, cpu in (("macos-26-intel", "ARM64", "arm64"),
                                  ("macos-26", "X64", "arm64"),
                                  ("macos-26-intel", "ARM64", "x86_64"),
                                  ("macos-26-intel", "X64", "arm64"),
@@ -354,13 +356,94 @@ class AggregateTests(unittest.TestCase):
         directory = self.artifacts / stage
         gate.write_json(directory / "files.json", gate.files_manifest(directory, exclude=("files.json",)))
 
-    def execute(self, upstream=None):
-        args = argparse.Namespace(artifacts=str(self.artifacts), output=str(self.root / "aggregate"), head_sha="b" * 40,
+    def execute(self, upstream=None, focused=False, output="aggregate"):
+        args = argparse.Namespace(focused=focused, artifacts=str(self.artifacts), output=str(self.root / output), head_sha="b" * 40,
                                   upstream_results=json.dumps(upstream or {"unit": {"result": "success", "outputs": {}}, "ui": {"result": "success", "outputs": {}}}))
         def exports(bundle):
             return gate.read_json(bundle.parent / "tests.json"), gate.read_json(bundle.parent / "summary.json")
         with patch.object(gate, "identity", return_value=IDENTITY), patch.object(gate, "result_exports", side_effect=exports):
             gate.aggregate(args)
+
+    def focused_artifacts(self, launch_only=False):
+        context = {"base": "c" * 40, "tree": "d" * 40, "branch": "feature",
+                   "runner": {"label": "macos-26", "runner_arch": "ARM64", "host_cpu": "arm64"},
+                   "paths": [".github/workflows/ios.yml" if launch_only else "ios/StandClear/StationAlerts.swift"]}
+        mock = patch.object(gate, "focused_context", return_value=context)
+        mock.start()
+        self.addCleanup(mock.stop)
+        inventory = sorted(FocusedTests.inventory)
+        plan = gate.stage_plan(inventory, context)
+        for stage in gate.STAGES:
+            directory = self.artifacts / stage
+            if launch_only and stage == "ui-1":
+                directory.rename(self.root / "unused")
+                continue
+            receipt = gate.read_json(directory / "receipt.json")
+            receipt.update(inventory=inventory, focus=plan, selected=gate.partition(plan["selected"], stage))
+            receipt["passed_ids"] = receipt["selected"]
+            gate.write_json(directory / "receipt.json", receipt)
+            gate.write_json(directory / "enumeration.json", enumeration(inventory))
+            tree, summary = results(receipt["selected"])
+            gate.write_json(directory / "tests.json", tree)
+            gate.write_json(directory / "summary.json", summary)
+            self.rehash(stage)
+            directory.rename(self.artifacts / ("native-ios-1-1-" + stage))
+        return plan
+
+    def test_focused_exact_union_excludes_unselected_ui(self):
+        plan = self.focused_artifacts()
+        self.execute(focused=True)
+        report = gate.read_json(self.root / "aggregate/aggregate.json")
+        self.assertEqual(report["passed_ids"], plan["selected"])
+        self.assertEqual(report["focus"], plan)
+        self.assertTrue(plan["unselected_ui"])
+
+    def test_launch_only_has_one_nonempty_ui_shard(self):
+        self.assertEqual(self.focused_artifacts(True)["shards"], [0])
+        self.execute(focused=True)
+
+    def test_focused_missing_shard_cannot_pass(self):
+        self.focused_artifacts()
+        (self.artifacts / "native-ios-1-1-ui-1").rename(self.root / "missing")
+        with self.assertRaisesRegex(ValueError, "aggregate coverage"):
+            self.execute(focused=True)
+
+    def test_focused_wrong_artifact_attempt_name(self):
+        self.focused_artifacts()
+        (self.artifacts / "native-ios-1-1-unit").rename(self.artifacts / "native-ios-1-2-unit")
+        with self.assertRaisesRegex(ValueError, "artifact name"):
+            self.execute(focused=True)
+
+    def test_focused_rehashed_invalid_receipts(self):
+        plan = self.focused_artifacts()
+        name = "native-ios-1-1-ui-0"
+        path = self.artifacts / name / "receipt.json"
+        original = gate.read_json(path)
+        invalid = [
+            dict(identity=dict(IDENTITY, attempt="2")),
+            dict(selected=plan["selected"]),
+            dict(passed_ids=[]),
+            dict(focus=dict(plan, selected=[])),
+            dict(focus=dict(plan, tree="e" * 40)),
+            dict(focus=dict(plan, runner=dict(plan["runner"], host_cpu="x86_64"))),
+        ]
+        for index, changes in enumerate(invalid):
+            with self.subTest(changes=changes):
+                gate.write_json(path, dict(original, **changes))
+                self.rehash(name)
+                with self.assertRaisesRegex(ValueError, "mismatch|Partition differs|Pass manifest differs"):
+                    self.execute(focused=True, output=f"invalid-{index}")
+
+    def test_focused_intel_host_rejected_even_if_label_matches_cpu(self):
+        with patch.object(gate, "focused_changes", return_value=("c" * 40, [])), patch.dict(
+                gate.os.environ, NATIVE_RUNNER="macos-26-intel", RUNNER_ARCH="X64"), patch.object(
+                gate, "command", return_value="x86_64"), self.assertRaisesRegex(ValueError, "Apple Silicon"):
+            gate.focused_context(IDENTITY["head"])
+
+    def test_focused_skipped_ui_fails(self):
+        self.focused_artifacts()
+        with self.assertRaisesRegex(ValueError, "Upstream"):
+            self.execute({"unit": {"result": "success"}, "ui": {"result": "skipped"}}, focused=True)
 
     def test_complete_three_stage_aggregate_passes(self):
         self.execute()
@@ -470,7 +553,7 @@ class FailedRunEvidenceTests(unittest.TestCase):
                     (output / "Tests.xcresult/original-data").write_bytes(b"original interrupted result")
                     raise ValueError("Original xcodebuild test failure: exit65")
 
-            args = argparse.Namespace(stage="unit", simulator="fixture", output=str(output), head_sha="b" * 40)
+            args = argparse.Namespace(focused=False, stage="unit", simulator="fixture", output=str(output), head_sha="b" * 40)
             original_capture = gate.retain_products
             with patch.object(gate, "identity", return_value=IDENTITY), patch.object(gate, "simulator_identity", return_value=SIMULATOR), \
                     patch.object(gate.tempfile, "mkdtemp", return_value=str(derived)), patch.object(gate, "command", side_effect=command), \
