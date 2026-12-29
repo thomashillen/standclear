@@ -1,19 +1,24 @@
+import CoreLocation
 import SwiftUI
 
 struct DirectionsView: View {
     @Environment(\.expandedTransitPanel) private var expandedPanel
     let store: TransitStore
+    let location: LocationStore
+    let favorites: FavoriteStations
     @Binding var selection: DirectionsSelection
     let onSelect: (NativeTripPlan?) -> Void
     let onShowMap: (NativeTripPlan) -> Void
     let onItineraryVisibilityChanged: (Bool) -> Void
     @State private var presentedPlan: NativeTripPlan?
 
-    init(store: TransitStore, selection: Binding<DirectionsSelection>, onSelect: @escaping (NativeTripPlan?) -> Void,
+    init(store: TransitStore, location: LocationStore, favorites: FavoriteStations, selection: Binding<DirectionsSelection>, onSelect: @escaping (NativeTripPlan?) -> Void,
          onShowMap: @escaping (NativeTripPlan) -> Void, initialPlan: NativeTripPlan? = nil,
          onItineraryVisibilityChanged: @escaping (Bool) -> Void = { _ in })
     {
         self.store = store
+        self.location = location
+        self.favorites = favorites
         _selection = selection
         self.onSelect = onSelect
         self.onShowMap = onShowMap
@@ -43,7 +48,20 @@ struct DirectionsView: View {
         List {
             Section {
                 NavigationLink {
-                    DirectionStationPicker(stations: store.stations, title: "From station") { station in
+                    DirectionStationPicker(stations: store.stations, title: "From station", favorites: favorites, useLocation: {
+                        guard let fix = location.availableCoordinate else {
+                            switch location.status {
+                            case .denied, .restricted, .notDetermined:
+                                return "Location access is off. Choose a station below."
+                            default:
+                                return "No recent location. Choose a station or try again."
+                            }
+                        }
+                        guard selection.replaceOriginFromLocation(stations: store.stations, coordinate: fix) else {
+                            return "No supported station within 900 m. Choose a station below."
+                        }
+                        return nil
+                    }) { station in
                         selection.originID = station.id
                     }
                     .modifier(ExpandedTransitToolbarModifier())
@@ -63,7 +81,7 @@ struct DirectionsView: View {
                         .accessibilityIdentifier("originSuggestion")
                 }
                 NavigationLink {
-                    DirectionStationPicker(stations: store.stations, title: "To station") { station in
+                    DirectionStationPicker(stations: store.stations, title: "To station", favorites: favorites, useLocation: nil) { station in
                         selection.destinationID = station.id
                     }
                     .modifier(ExpandedTransitToolbarModifier())
@@ -237,36 +255,70 @@ struct DirectionStationPicker: View {
     @Environment(\.expandedTransitPanel) private var expandedPanel
     let stations: [Station]
     let title: String
+    let favorites: FavoriteStations
+    let useLocation: (() -> String?)?
+    @State private var locationIssue: String?
     let choose: (Station) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private var matches: [Station] {
-        Transit.searchStations(stations, query: query)
+    private func rows(_ choices: [Station]) -> some View {
+        ForEach(choices) { station in
+            Button {
+                choose(station)
+                dismiss()
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(station.stop.name)
+                    RouteBadgeGroup(routes: station.routes)
+                    if let note = station.scheduleNote(at: .now) {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("stationChoice-\(station.id)")
+        }
+        .listRowBackground(expandedPanel ? Color.clear : nil)
     }
 
     var body: some View {
+        let browsing = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let saved = browsing ? favorites.resolved(in: stations) : []
+        let savedIDs = Set(saved.map(\.id))
+        let matches = Transit.searchStations(stations, query: query).filter { !savedIDs.contains($0.id) }
         List {
-            if matches.isEmpty {
+            if browsing, let useLocation {
+                Button {
+                    locationIssue = useLocation()
+                    if locationIssue == nil { dismiss() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("My Location", systemImage: "location")
+                        Text(locationIssue ?? "Choose the nearest supported station within 900 m.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chooseNearbyOrigin")
+                .listRowBackground(expandedPanel ? Color.clear : nil)
+            }
+            if !saved.isEmpty {
+                Section("Favorites") { rows(saved) }
+            }
+            if !matches.isEmpty {
+                if saved.isEmpty {
+                    rows(matches)
+                } else {
+                    Section("Other stations") { rows(matches) }
+                }
+            } else if saved.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowBackground(expandedPanel ? Color.clear : nil)
             }
-            ForEach(matches) { station in
-                Button {
-                    choose(station)
-                    dismiss()
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(station.stop.name)
-                        RouteBadgeGroup(routes: station.routes)
-                        if let note = station.scheduleNote(at: .now) {
-                            Text(note).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("stationChoice-\(station.id)")
-            }
-            .listRowBackground(expandedPanel ? Color.clear : nil)
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search subway stations")
         .navigationTitle(title)
