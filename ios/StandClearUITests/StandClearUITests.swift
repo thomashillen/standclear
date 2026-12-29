@@ -1005,7 +1005,7 @@ final class StandClearUITests: XCTestCase {
     @MainActor
     private func arrivalFeedUpdate(in app: XCUIApplication) -> String {
         app.buttons["moreButton"].tap()
-        app.buttons["arrivalStatusButton"].tap()
+        moreAction(.arrivalStatus, in: app)?.tap()
         let alert = app.alerts["Arrival status"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         let text = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Feed updated")).firstMatch
@@ -1432,7 +1432,7 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertFalse(station.label.contains("predicted in"))
         app.buttons["moreButton"].tap()
-        app.buttons["arrivalStatusButton"].tap()
+        moreAction(.arrivalStatus, in: app)?.tap()
         let status = app.alerts["Arrival status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         let guidance = status.staticTexts.matching(NSPredicate(
@@ -4390,9 +4390,9 @@ final class StandClearUITests: XCTestCase {
             app.buttons["moreButton"].tap()
             XCTAssertFalse(app.descendants(matching: .any)["mapProviderPicker"].exists)
             XCTAssertFalse(app.buttons["Mapbox"].exists)
-            XCTAssertTrue(app.buttons["linesButton"].exists)
+            XCTAssertNotNil(moreAction(.lines, in: app))
             XCTAssertNotNil(moreAction(.directions, in: app))
-            app.buttons["arrivalStatusButton"].tap()
+            moreAction(.arrivalStatus, in: app)?.tap()
             XCTAssertTrue(app.alerts["Arrival status"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Status when opened:")).firstMatch.exists)
             app.alerts.buttons["OK"].tap()
@@ -5306,7 +5306,7 @@ final class StandClearUITests: XCTestCase {
         let app = launchForMoreMenu()
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["moreButton"].tap()
-        app.buttons["settingsButton"].tap()
+        moreAction(.settings, in: app)?.tap()
         let settings = app.navigationBars["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Location Access"].exists)
@@ -5328,12 +5328,16 @@ final class StandClearUITests: XCTestCase {
         case directions = "directionsButton"
         case alerts = "serviceAlertsButton"
         case lines = "linesButton"
+        case arrivalStatus = "arrivalStatusButton"
+        case settings = "settingsButton"
 
         var label: String {
             switch self {
             case .directions: String(localized: "Directions")
             case .alerts: String(localized: "Service alerts")
             case .lines: String(localized: "Lines")
+            case .arrivalStatus: String(localized: "Arrival status")
+            case .settings: String(localized: "Settings")
             }
         }
     }
