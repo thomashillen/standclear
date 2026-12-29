@@ -13,17 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  NATIVE_RUNNER: macos-26
   PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   unit:
-    name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units, selected UI)' || 'Full iOS (build, analyze, all units)' }}
-    # Temporary capacity fallback for the Directions replacement PR only. All other runs stay on Apple Silicon.
-    runs-on: &native_runner ${{ github.event_name == 'pull_request' && github.repository == 'thomashillen/standclear' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/native-directions-origin-fresh' && github.base_ref == 'main' && 'macos-26-intel' || 'macos-26' }}
+    name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units)' || 'Full iOS (build, analyze, all units)' }}
+    runs-on: macos-26
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     env:
-      NATIVE_RUNNER: *native_runner
-      STAGE: ${{ github.event_name == 'pull_request' && 'focused' || 'unit' }}
-      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      STAGE: unit
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
@@ -52,6 +53,15 @@ jobs:
           python3 -B ios/ci/native_gate.py run --stage "$STAGE" \
             --simulator "$IOS_SIMULATOR_ID" --head-sha "$PR_HEAD_SHA" \
             --output "$RUNNER_TEMP/native-$STAGE"
+      - name: Select serial UI shards from the verified unit plan
+        id: plan
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, os, pathlib
+          receipt = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'native-unit/receipt.json').read_text())
+          print('shards=' + json.dumps(receipt['focus']['shards']))
+          PYTHON
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -62,7 +72,6 @@ jobs:
 
   ui:
     name: UI shard ${{ matrix.shard }}
-    if: github.event_name == 'workflow_dispatch'
     needs: unit
     runs-on: macos-26
     timeout-minutes: 100
@@ -71,9 +80,11 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: ${{ fromJSON(needs.unit.outputs.shards || '[0,1]') }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - name: Select an installed iPhone simulator
         run: |
           xcodebuild -version
@@ -90,7 +101,7 @@ jobs:
           PY
       - name: Boot the selected simulator and wait for system startup
         run: xcrun simctl bootstatus "$IOS_SIMULATOR_ID" -b
-      - name: Build both targets and run the exhaustive assigned UI partition
+      - name: Build both targets and run the assigned UI partition
         run: |
           python3 -B ios/ci/native_gate.py run --stage "ui-${{ matrix.shard }}" \
             --simulator "$IOS_SIMULATOR_ID" --head-sha "$PR_HEAD_SHA" \
@@ -104,14 +115,16 @@ jobs:
           retention-days: 7
 
   simulator:
-    # Only manual full runs may evaluate exhaustive coverage.
-    name: Build, analyze, and test iOS
+    # Keep the original focused check name on the final verdict.
+    name: ${{ github.event_name == 'pull_request' && 'Focused iOS (build, analyze, all units, selected UI)' || 'Build, analyze, and test iOS' }}
     needs: [unit, ui]
-    if: always() && github.event_name == 'workflow_dispatch'
+    if: always()
     runs-on: macos-26
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/download-artifact@v7
         with:
           pattern: native-ios-${{ github.run_id }}-${{ github.run_attempt }}-*

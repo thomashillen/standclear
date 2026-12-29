@@ -416,6 +416,23 @@ def retain_products(products, output):
     return after
 
 
+def focused_context(head):
+    base, paths = focused_changes(head)
+    runner = focused_runner()
+    require(runner["label"] == "macos-26", "Focused shards require standard Apple Silicon")
+    return {"base": base, "tree": command(["git", "rev-parse", "HEAD^{tree}"]),
+            "branch": os.environ["GITHUB_HEAD_REF"], "runner": runner, "paths": paths}
+
+
+def stage_plan(inventory, context):
+    if context is None:
+        return None
+    plan = focused_plan(inventory, context["paths"], context["branch"])
+    ui_count = sum(case.startswith(TARGETS[1] + "/") for case in plan["selected"])
+    # Launch-only changes need just one shard. Never schedule an empty partition.
+    return {**context, **plan, "shards": list(range(min(2, ui_count)))}
+
+
 def run_stage(args):
     output = Path(args.output).resolve()
     require(not output.exists(), "Output already exists; preserve prior evidence")
@@ -425,27 +442,24 @@ def run_stage(args):
     try:
         receipt["identity"] = identity(args.head_sha)
         receipt["simulator"] = simulator_identity(args.simulator)
-        if args.stage == "focused":
-            receipt["runner"] = focused_runner()
-            receipt["base"], paths = focused_changes(args.head_sha)
+        context = focused_context(args.head_sha) if args.focused else None
         derived = Path(tempfile.mkdtemp(prefix="native-gate-" + args.stage + "-"))
         receipt["derived_path"] = str(derived)
         products = derived / "Build/Products"
         base = ["xcodebuild", "-project", "ios/StandClear.xcodeproj", "-scheme", "StandClear",
                 "-destination", "platform=iOS Simulator,id=" + args.simulator,
                 "-derivedDataPath", str(derived), "-parallel-testing-enabled", "NO"]
-        command(base + (["build", "analyze", "build-for-testing"] if args.stage in ("unit", "focused") else ["build-for-testing"]) + ["CODE_SIGNING_ALLOWED=NO"], output / "build.log")
+        command(base + (["build", "analyze", "build-for-testing"] if args.stage == "unit" else ["build-for-testing"]) + ["CODE_SIGNING_ALLOWED=NO"], output / "build.log")
         command(base + ["test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
                         "-test-enumeration-format", "json", "-test-enumeration-output-path", str(output / "enumeration.json"), "CODE_SIGNING_ALLOWED=NO"], output / "enumeration.log")
         inventory = enumeration_cases(read_json(output / "enumeration.json"))
         receipt["inventory"] = inventory
-        if args.stage == "focused":
-            receipt["branch"] = os.environ["GITHUB_HEAD_REF"]
-            receipt.update(focused_plan(inventory, paths, receipt["branch"]))
-            print("Focused UI selection:", *[t for t in receipt["selected"] if t.startswith(TARGETS[1] + "/")])
-            print("UI cases outside focused scope:", len(receipt["unselected_ui"]))
-        else:
-            receipt["selected"] = partition(inventory, args.stage)
+        if context:
+            receipt["focus"] = stage_plan(inventory, context)
+            inventory = receipt["focus"]["selected"]
+        receipt["selected"] = partition(inventory, args.stage)
+        if context:
+            print("Assigned tests:", args.stage, receipt["selected"], flush=True)
         before = files_manifest(products)
         require(before and any(p.endswith(".xctestrun") for p in before), "Missing compiled test products")
         write_json(output / "products-before.json", before)
@@ -460,10 +474,7 @@ def run_stage(args):
         write_json(output / "tests.json", tree)
         write_json(output / "summary.json", summary)
         receipt["passed_ids"] = validate_results(tree, summary, receipt["selected"])
-        if args.stage == "focused":
-            validate_device(summary, receipt["simulator"], receipt["runner"]["host_cpu"])
-        else:
-            validate_device(summary, receipt["simulator"])
+        validate_device(summary, receipt["simulator"])
         require(identity(args.head_sha) == receipt["identity"], "Source/toolchain changed during stage")
         validated = True
     except BaseException as error:
@@ -503,13 +514,15 @@ def validate_device(summary, simulator, expected_arch="arm64"):
             and device.get("modelName") == simulator["model_name"], "Result simulator identity differs")
 
 
-def validate_receipt(receipt, expected_identity):
+def validate_receipt(receipt, expected_identity, context=None):
     require(receipt.get("schema") == 1 and receipt.get("complete") is True, "Incomplete/unknown receipt")
     require(receipt.get("stage") in STAGES, "Unknown stage receipt")
     require(receipt.get("identity") == expected_identity, "Source/run/attempt/toolchain mismatch")
     inventory = unique_inventory(receipt.get("inventory", []))
     require(receipt.get("inventory") == inventory, "Noncanonical inventory")
-    require(receipt.get("selected") == partition(inventory, receipt["stage"]), "Partition differs from complete inventory")
+    plan = stage_plan(inventory, context)
+    require(receipt.get("focus") == plan, "Focused runner, source or selection mismatch")
+    require(receipt.get("selected") == partition(plan["selected"] if plan else inventory, receipt["stage"]), "Partition differs from complete inventory")
     require(receipt.get("xcodebuild_exit") == 0, "Missing/failed xcodebuild exit")
     return inventory
 
@@ -530,10 +543,13 @@ def aggregate_artifacts(args, output):
     require(isinstance(upstream, dict) and set(upstream) == {"unit", "ui"}
             and all(isinstance(v, dict) and v.get("result") == "success" for v in upstream.values()), "Upstream jobs did not all succeed")
     expected_identity = identity(args.head_sha)
+    context = focused_context(args.head_sha) if args.focused else None
     require(not Path(args.artifacts).is_symlink(), "Symbolic artifact root")
     root = Path(args.artifacts).resolve()
     directories = sorted(root.iterdir())
-    require(len(directories) == len(STAGES) and all(p.is_dir() and not p.is_symlink() for p in directories), "Missing/extra stage artifacts")
+    counts = (2, 3) if context else (len(STAGES),)
+    require(len(directories) in counts and all(p.is_dir() and not p.is_symlink() for p in directories),
+            "Missing/extra stage artifacts")
     receipts = [p / "receipt.json" for p in directories]
     require(all(p.is_file() and not p.is_symlink() for p in receipts), "Missing stage artifact receipt")
     seen, all_cases, baseline, simulator = set(), [], None, None
@@ -542,7 +558,10 @@ def aggregate_artifacts(args, output):
         manifest = read_json(directory / "files.json")
         require(manifest and files_manifest(directory, exclude=("files.json",)) == manifest, "Artifact file/hash mismatch")
         receipt = read_json(path)
-        inventory = validate_receipt(receipt, expected_identity)
+        inventory = validate_receipt(receipt, expected_identity, context)
+        if context:
+            expected = f"native-ios-{expected_identity['run']}-{expected_identity['attempt']}-{receipt['stage']}"
+            require(directory.name == expected, "Wrong focused artifact name")
         require(receipt["stage"] not in seen, "Duplicate stage")
         seen.add(receipt["stage"])
         baseline = inventory if baseline is None else baseline
@@ -553,17 +572,28 @@ def aggregate_artifacts(args, output):
         require(enumeration_cases(read_json(directory / "enumeration.json")) == inventory, "Raw inventory differs")
         tree, summary = result_exports(directory / "Tests.xcresult")
         require(tree == read_json(directory / "tests.json") and summary == read_json(directory / "summary.json"), "Retained result exports differ from xcresult")
-        all_cases += validate_results(tree, summary, receipt["selected"])
+        passed = validate_results(tree, summary, receipt["selected"])
+        if context:
+            require(receipt.get("passed_ids") == passed, "Pass manifest differs from xcresult")
+        all_cases += passed
         validate_device(summary, simulator)
-    require(seen == set(STAGES) and sorted(all_cases) == baseline and len(all_cases) == len(set(all_cases)), "Incomplete/duplicated aggregate coverage")
-    write_json(output / "aggregate.json", {"schema": 1, "identity": expected_identity, "stages": sorted(seen), "passed": len(all_cases), "inventory": baseline, "result": "Passed"})
+    plan = stage_plan(baseline, context)
+    stages = {"unit", *(f"ui-{index}" for index in plan["shards"])} if plan else set(STAGES)
+    selected = plan["selected"] if plan else baseline
+    require(seen == stages and sorted(all_cases) == selected
+            and len(all_cases) == len(set(all_cases)), "Incomplete/duplicated aggregate coverage")
+    report = {"schema": 1, "identity": expected_identity, "stages": sorted(seen),
+              "passed": len(all_cases), "inventory": baseline, "result": "Passed"}
+    if plan:
+        report.update(focus=plan, passed_ids=sorted(all_cases))
+    write_json(output / "aggregate.json", report)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
-    run.add_argument("--stage", choices=STAGES + ("focused",), required=True)
+    run.add_argument("--stage", choices=STAGES, required=True)
     run.add_argument("--simulator", required=True)
     gate = commands.add_parser("aggregate")
     gate.add_argument("--artifacts", required=True)
@@ -572,6 +602,10 @@ def main():
         subparser.add_argument("--head-sha", required=True)
         subparser.add_argument("--output", required=True)
     args = parser.parse_args()
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event not in ("pull_request", "workflow_dispatch"):
+        parser.error("Unsupported native workflow event")
+    args.focused = event == "pull_request"
     try:
         (run_stage if args.command == "run" else aggregate)(args)
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError, json.JSONDecodeError, plistlib.InvalidFileException, tarfile.TarError) as error:
