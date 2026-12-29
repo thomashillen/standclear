@@ -717,7 +717,7 @@ struct MapShell: View {
                 }
         case let .station(id):
             if let station = store.stations.first(where: { $0.id == id }) {
-                StationArrivals(station: station, store: store, favoriteStations: favoriteStations, savedPlaces: savedPlaces, directionsSelection: $directionsSelection,
+                StationArrivals(station: station, store: store, location: location, favoriteStations: favoriteStations, savedPlaces: savedPlaces, directionsSelection: $directionsSelection,
                                 onDirectionsHere: beginDirections, onSelectTrip: selectTrip, onShowTripMap: showTripOnMap, initialTrip: routeCanCollapse && stationStepsVisible ? selectedTrip : nil,
                                 restoreDirections: routeCanCollapse && stationDirectionsVisible,
                                 onDirectionsVisibilityChanged: { stationDirectionsVisible = $0 },
@@ -728,7 +728,7 @@ struct MapShell: View {
             }
         case .lines:
             LineBrowser<StationArrivals>(store: store, path: $linePath, stationDetail: { station in
-                StationArrivals(station: station, store: store, favoriteStations: favoriteStations, savedPlaces: savedPlaces,
+                StationArrivals(station: station, store: store, location: location, favoriteStations: favoriteStations, savedPlaces: savedPlaces,
                                 directionsSelection: $directionsSelection, onDirectionsHere: beginDirections,
                                 onSelectTrip: selectTrip, onShowTripMap: showTripOnMap, initialTrip: routeCanCollapse && stationStepsVisible ? selectedTrip : nil,
                                 restoreDirections: routeCanCollapse && stationDirectionsVisible,
@@ -736,7 +736,7 @@ struct MapShell: View {
                                 onItineraryVisibilityChanged: { stationStepsVisible = $0 })
             }, select: focusStation, dismissPanel: expanded ? nil : { dismissCurrentPanel() })
         case .directions:
-            DirectionsView(store: store, selection: $directionsSelection, onSelect: selectTrip, onShowMap: showTripOnMap, initialPlan: routeCanCollapse && stationStepsVisible ? selectedTrip : nil, onItineraryVisibilityChanged: { stationStepsVisible = $0 })
+            DirectionsView(store: store, location: location, favorites: favoriteStations, selection: $directionsSelection, onSelect: selectTrip, onShowMap: showTripOnMap, initialPlan: routeCanCollapse && stationStepsVisible ? selectedTrip : nil, onItineraryVisibilityChanged: { stationStepsVisible = $0 })
         case .alerts:
             SystemAlertsView(store: store, load: $systemAlerts)
         case .settings:

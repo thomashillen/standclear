@@ -183,6 +183,26 @@ final class DirectionsSelectionTests: XCTestCase {
         XCTAssertEqual(selection.originID, selection.destinationID)
     }
 
+    func testExplicitLocationReplacementCommitsOnlySupportedNearbyStation() {
+        var selection = DirectionsSelection(originID: "manual", destinationID: "end")
+        let original = selection
+        let fix = CLLocationCoordinate2D(latitude: 40.7, longitude: -74)
+        var unsupported = station("catalog")
+        unsupported.catalogOnly = true
+        let eligible = station("near", lat: 40.701)
+        XCTAssertFalse(selection.replaceOriginFromLocation(stations: [eligible], coordinate: nil))
+        XCTAssertFalse(selection.replaceOriginFromLocation(stations: [eligible], coordinate: .init(latitude: .nan, longitude: -74)))
+        XCTAssertFalse(selection.replaceOriginFromLocation(stations: [unsupported, station("far", lat: 40.72)], coordinate: fix))
+        XCTAssertEqual(selection, original)
+        XCTAssertTrue(selection.replaceOriginFromLocation(stations: [unsupported, eligible, station("other", lat: 40.705)], coordinate: fix))
+        XCTAssertEqual(selection.originID, "near")
+        XCTAssertTrue(selection.originWasSuggested)
+        XCTAssertFalse(selection.replaceOriginFromLocation(stations: [eligible], coordinate: nil))
+        XCTAssertTrue(selection.originWasSuggested)
+        XCTAssertEqual(selection.destinationID, "end")
+        XCTAssertEqual(selection.originID, "near")
+    }
+
     private func station(_ id: String, lat: Double = 40.7) -> Station {
         Station(id: id, stop: Stop(id: id, name: id, lat: lat, lng: -74, shapeIdx: 0), stopIDs: [id], routes: ["4"])
     }
