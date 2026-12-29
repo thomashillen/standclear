@@ -162,6 +162,15 @@ def focused_plan(inventory, paths, branch=""):
         methods.update(RECOVERY, ALERTS, ARRIVALS, DIRECTIONS)
     elif methods & (ARRIVALS | DIRECTIONS):
         methods.update(name for name in RECOVERY if "StandClearUITests/StandClearUITests/" + name in inventory)
+    if {"ios/StandClear/DirectionsSelection.swift", "ios/StandClear/StationBrowser.swift"} <= native:
+        methods.update({"testDirectionsFavoritesAndExplicitNearbyOrigin", "testDeniedNearbyOriginKeepsManualChoice",
+                        "testExpandedStationSearchDirectionsHere", "testDirectionsHereSuggestsEditableNearbyOrigin",
+                        "testStationDirectionsAndSwap", "testStationRouteCanRestoreStepsAfterShowingMap",
+                        "testDirectLeffertsDirectionsShowsScheduleOnly", "testStationPlatformContextFromSearch",
+                        "testScheduledABranchesDistinguishStopsAndOpenFarRockaway",
+                        "testStationArrivalCoverPreservesDuplicateNameIdentityAcrossLayouts",
+                        "testSavedHomeAndWorkUseSeparateSearchRows", "testScheduledLeffertsSearchOpensWithoutInventingPredictions",
+                        "testLTripShowsRideToEighthAvenueWithoutCompassLabel"})
     rides = {"ios/StandClear/DirectionsView.swift", "ios/StandClear/PlacePreview.swift"} <= native
     if rides:
         methods.update({"testLTripShowsRideToEighthAvenueWithoutCompassLabel",
@@ -188,10 +197,12 @@ def focused_plan(inventory, paths, branch=""):
 
 def focused_runner():
     label = os.environ.get("NATIVE_RUNNER")
-    require(label == "macos-26", "Focused validation requires standard Apple Silicon")
+    architectures = {"macos-26-intel": ("X64", "x86_64"), "macos-26": ("ARM64", "arm64")}
+    require(label in architectures, "Unsupported focused runner")
+    expected_runner, expected_cpu = architectures[label]
     advertised = os.environ.get("RUNNER_ARCH")
     host = command(["uname", "-m"])
-    require(advertised == "ARM64" and host == "arm64",
+    require(advertised == expected_runner and host == expected_cpu,
             f"Runner mismatch for {label}: RUNNER_ARCH={advertised}, host={host}")
     return {"label": label, "runner_arch": advertised, "host_cpu": host}
 
