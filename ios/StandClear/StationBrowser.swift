@@ -601,7 +601,7 @@ private struct StationArrivalCover: View {
         let prediction = arrival.countdown(at: now).map { "Predicted in \($0)" } ?? "Prediction elapsed"
         let context = arrival.contextualPlatformTitle
         let wording: String
-        if ArrivalDirection(arrival.direction) == .unknown {
+        if ArrivalDirection(arrival.direction) == .unknown || (context == nil && (name == nil || heading == arrival.directionLabel)) {
             wording = "\(arrival.directionLabel), \(destination)"
         } else if let context, arrival.routeId == "4" || name == nil {
             wording = "\(context), \(destination)"

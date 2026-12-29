@@ -2168,7 +2168,7 @@ final class StandClearUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-test-fixture", "--ui-test-platforms", "-mapProvider", "Apple Maps"]
         for (query, id, heading) in [("3 Av", "L05", "Toward 8 Av"), ("Atlantic", "235", "Manhattan-bound"),
-                                     ("Grand Central", "631", "Bronx-bound"), ("Wall", "419", "Arrivals")] {
+                                     ("Grand Central", "631", "Bronx-bound"), ("Wall", "419", "Northbound")] {
             app.launch()
             let button = app.buttons["searchButton"]
             XCTAssertTrue(button.waitForExistence(timeout: 20))
@@ -2194,8 +2194,22 @@ final class StandClearUITests: XCTestCase {
                 XCTAssertTrue(row.waitForExistence(timeout: 5))
                 XCTAssertTrue(row.label.contains(id == "235" ? "Manhattan-bound" : "Bronx-bound"))
                 XCTAssertTrue(row.label.contains("To Woodlawn"))
+                if id == "631" {
+                    let empty = list.descendants(matching: .any)["stationArrivalCover-S"]
+                    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+                    XCTAssertEqual(empty.label, "Southbound")
+                }
                 if id == "419" {
-                    XCTAssertTrue(list.buttons["arrivalRow-ui-fixture-4-n:419:N"].label.contains("To 59 St"))
+                    let short = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
+                    XCTAssertTrue(short.label.contains("To 59 St"))
+                    XCTAssertTrue(short.label.contains("Northbound"))
+                    let south = list.descendants(matching: .any)["stationArrivalCover-S"]
+                    XCTAssertTrue(south.waitForExistence(timeout: 5))
+                    XCTAssertEqual(south.label, "Southbound")
+                    let unresolved = list.buttons["arrivalRow-unresolved:419:S"]
+                    XCTAssertTrue(unresolved.waitForExistence(timeout: 5))
+                    XCTAssertTrue(unresolved.label.contains("Southbound, Destination unavailable"))
+                    XCTAssertGreaterThanOrEqual(unresolved.frame.height, 44)
                 }
             }
             let capture = XCTAttachment(screenshot: app.screenshot())

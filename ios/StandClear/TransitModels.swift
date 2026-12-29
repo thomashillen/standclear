@@ -221,11 +221,11 @@ struct StationArrivalGroup: Identifiable {
     func platformHeading(in lines: [SubwayLine]) -> String {
         guard direction != .unknown else { return direction.title }
         if let title = contextualPlatformTitle { return title }
-        guard let first = arrivals.first else { return "No predictions" }
+        guard let first = arrivals.first else { return direction.title }
         guard let id = first.destStopId, id != first.stopId,
               let name = first.destinationName(in: lines),
               arrivals.allSatisfy({ $0.routeId == first.routeId && $0.stopId == first.stopId &&
-                      $0.destStopId == id && $0.direction == direction.rawValue }) else { return "Arrivals" }
+                      $0.destStopId == id && $0.direction == direction.rawValue }) else { return direction.title }
         return "Toward \(name)"
     }
 

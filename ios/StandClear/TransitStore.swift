@@ -647,6 +647,9 @@ final class TransitStore {
                         arrivals.append(arrival(id: "woodlawn-\(stop)", route: "4", stop: stop, direction: "N",
                                                 destination: "401", eta: timestamp + 300))
                     }
+                    // The reported terminal is absent from the compact fixture catalog.
+                    arrivals.append(arrival(id: "unresolved", route: "4", stop: "419", direction: "S",
+                                            destination: "250", eta: timestamp + 200))
                     arrivals.append(arrival(id: "west", route: "L", stop: "L05", direction: "N", destination: "L01", eta: timestamp + 180))
                     arrivals.append(arrival(id: "east", route: "L", stop: "L05", direction: "S", destination: "L29", eta: timestamp + 240))
                 }

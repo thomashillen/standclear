@@ -502,7 +502,16 @@ final class TransitModelsTests: XCTestCase {
         let lines = [line(route: "4", stops: [stop("629", name: "59 St")])]
         XCTAssertEqual(StationArrivalGroup(direction: .north, arrivals: [short]).platformHeading(in: lines), "Toward 59 St")
         let mixed = StationArrivalGroup(direction: .north, arrivals: [short, sample("4", "419", "N", "401")])
-        XCTAssertEqual(mixed.platformHeading(in: lines), "Arrivals")
+        XCTAssertEqual(mixed.platformHeading(in: lines), "Northbound")
+        for direction in ArrivalDirection.allCases {
+            let empty = StationArrivalGroup(direction: direction, arrivals: [])
+            XCTAssertEqual(empty.platformHeading(in: lines), direction.title)
+            for destination in [nil, "missing"] as [String?] {
+                let unresolved = sample("4", "419", direction.rawValue, destination)
+                let group = StationArrivalGroup(direction: direction, arrivals: [unresolved])
+                XCTAssertEqual(group.platformHeading(in: lines), direction.title)
+            }
+        }
         XCTAssertEqual(group.id, .north)
         XCTAssertEqual(west.directionLabel, "Northbound")
         let preview = Array(repeating: west, count: 4)
