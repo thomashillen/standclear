@@ -131,6 +131,8 @@ def focused_plan(inventory, paths, branch=""):
         methods.add("testScheduledABranchesDistinguishStopsAndOpenFarRockaway")
     catalog = {"ios/StandClear/StationBrowser.swift", "ios/StandClear/TransitModels.swift",
                "ios/StandClear/TransitStore.swift"} <= native
+    if branch == "feat/native-contextual-platform-labels":
+        methods.add("testStationPlatformContextFromSearch")
     if catalog:
         methods.add("testScheduledLeffertsSearchOpensWithoutInventingPredictions")
     if catalog or {"ios/StandClear/StationBrowser.swift", "ios/StandClear/StationAlerts.swift"} <= native:

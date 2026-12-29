@@ -2163,6 +2163,64 @@ final class StandClearUITests: XCTestCase {
     }
 
     @MainActor
+    func testStationPlatformContextFromSearch() {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--ui-test-fixture", "--ui-test-platforms", "-mapProvider", "Apple Maps"]
+        for (query, id, heading) in [("3 Av", "L05", "Toward 8 Av"), ("Atlantic", "235", "Manhattan-bound"),
+                                     ("Grand Central", "631", "Bronx-bound"), ("Wall", "419", "Northbound")] {
+            app.launch()
+            let button = app.buttons["searchButton"]
+            XCTAssertTrue(button.waitForExistence(timeout: 20))
+            button.tap()
+            let search = app.searchFields[unifiedSearchPrompt]
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            guard focusSearchField(search, in: app) else { return }
+            search.typeText(query + "\n")
+            selectSearchResult(id, query: query, in: app)
+            let list = app.collectionViews["stationArrivalsList"]
+            let north = list.descendants(matching: .any)["stationArrivalCover-N"]
+            XCTAssertTrue(north.waitForExistence(timeout: 10))
+            XCTAssertEqual(list.value as? String, id)
+            XCTAssertEqual(north.label, heading)
+            if id == "L05" {
+                let south = list.descendants(matching: .any)["stationArrivalCover-S"]
+                XCTAssertTrue(south.waitForExistence(timeout: 5))
+                XCTAssertEqual(south.label, "Toward Canarsie")
+                XCTAssertTrue(list.buttons["arrivalRow-west:L05:N"].label.contains("To 8 Av"))
+                XCTAssertTrue(list.buttons["arrivalRow-east:L05:S"].label.contains("Canarsie-Rockaway Pkwy"))
+            } else {
+                let row = list.buttons["arrivalRow-woodlawn-\(id):\(id):N"]
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                XCTAssertTrue(row.label.contains(id == "235" ? "Manhattan-bound" : "Bronx-bound"))
+                XCTAssertTrue(row.label.contains("To Woodlawn"))
+                if id == "631" {
+                    let empty = list.descendants(matching: .any)["stationArrivalCover-S"]
+                    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+                    XCTAssertEqual(empty.label, "Southbound")
+                }
+                if id == "419" {
+                    let short = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
+                    XCTAssertTrue(short.label.contains("To 59 St"))
+                    XCTAssertTrue(short.label.contains("Northbound"))
+                    let south = list.descendants(matching: .any)["stationArrivalCover-S"]
+                    XCTAssertTrue(south.waitForExistence(timeout: 5))
+                    XCTAssertEqual(south.label, "Southbound")
+                    let unresolved = list.buttons["arrivalRow-unresolved:419:S"]
+                    XCTAssertTrue(unresolved.waitForExistence(timeout: 5))
+                    XCTAssertTrue(unresolved.label.contains("Southbound, Destination unavailable"))
+                    XCTAssertGreaterThanOrEqual(unresolved.frame.height, 44)
+                }
+            }
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = "Station platform \(id)"
+            capture.lifetime = .keepAlways
+            add(capture)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testStationDensityAtLargestAccessibilityText() {
         checkCompactStationDetails(accessibilityText: true)
     }
@@ -2199,8 +2257,8 @@ final class StandClearUITests: XCTestCase {
         XCTAssertTrue(list.descendants(matching: .any)["stationCoverArrival-cover-4-n-1:419:N"].exists)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-n-")).count, 3)
         XCTAssertEqual(list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "stationCoverArrival-cover-4-s-")).count, 3)
-        XCTAssertEqual(north.label, "Northbound")
-        XCTAssertEqual(south.label, "Southbound")
+        XCTAssertEqual(north.label, "Toward 59 St")
+        XCTAssertEqual(south.label, "Toward Bowling Green")
         XCTAssertTrue(list.frame.contains(north.frame))
         XCTAssertTrue(list.frame.contains(south.frame))
         let compact = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -2388,7 +2446,7 @@ final class StandClearUITests: XCTestCase {
             let firstPrediction = list.buttons["arrivalRow-ui-fixture-4-n:419:N"]
             XCTAssertTrue(north.waitForExistence(timeout: 5))
             XCTAssertTrue(firstPrediction.waitForExistence(timeout: 5))
-            XCTAssertEqual(north.label, "Northbound")
+            XCTAssertEqual(north.label, "Toward 59 St")
             XCTAssertTrue(gestureFrame.contains(north.frame) && north.isHittable, "The northbound scan heading should be visible without scrolling at standard text size")
             XCTAssertTrue(gestureFrame.contains(firstPrediction.frame) && firstPrediction.isHittable, "The first prediction should be visible in the station cover without scrolling")
             if expanded {
@@ -2417,7 +2475,7 @@ final class StandClearUITests: XCTestCase {
                       "Advisory missing after tap. Summary: \(elementState(summary)), list: \(elementState(list))")
         summary.tap()
         reveal(arrival, firstArrival: true)
-        XCTAssertTrue(arrival.label.contains("Northbound"), "Direction remains available to VoiceOver even when its section supplies the visual label")
+        XCTAssertTrue(arrival.label.contains("To 59 St"), "Direction remains available to VoiceOver even when its section supplies the visual label")
         XCTAssertTrue(arrival.label.contains("59 St"))
         XCTAssertTrue(arrival.label.contains("Predicted in"))
         XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
